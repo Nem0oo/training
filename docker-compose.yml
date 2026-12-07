@@ -6,14 +6,18 @@ services:
     restart: unless-stopped
     volumes:
       - ./data:/data
-      - ./config/scoring.json:/config/scoring.json:ro
+    # Nom joint par le nginx de la PWA : « api » seul est ambigu dès qu'un
+    # autre conteneur du réseau du proxy porte aussi ce nom.
+    networks:
+      default:
+        aliases:
+          - training-api
     environment:
       - PORT=3001
       - DATA_DIR=/data
       - API_PASSWORD=${API_PASSWORD}
       - JWT_SECRET=${JWT_SECRET}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY}
-      - SCORING_CONFIG_PATH=/config/scoring.json
       - TZ=${TZ:-UTC}
       - GARMIN_API_KEY=${GARMIN_API_KEY}
       - GARMIN_BASE_URL=${GARMIN_BASE_URL}

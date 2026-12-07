@@ -1,14 +1,14 @@
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { SeanceForm } from '../components/SeanceForm'
-import type { Seance } from '../types'
+import type { DonneesSeance } from '../types'
 
 export function SeanceNew() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const dateParam = params.get('date') ?? undefined
 
-  async function handleSubmit(data: Omit<Seance, 'id' | 'created_at' | 'updated_at'>) {
+  async function handleSubmit(data: DonneesSeance) {
     const created = await api.seances.create(data)
     navigate(`/seances/${created.id}`, { replace: true })
   }

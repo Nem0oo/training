@@ -37,3 +37,6 @@ CLAUDE.local.md
 CLAUDE-SECURITY-*/
 docs/plans/
 
+# Moteur de tests de séance (documents de travail)
+moteur_test/
+

@@ -1,24 +1,31 @@
 import { Router } from 'express'
 import { v4 as uuidv4 } from 'uuid'
 import db from '../db.js'
-import { runScoringPipeline } from '../scoring/pipeline.js'
-import { loadScoringConfig } from '../scoring/config.js'
-import { estimateDistancePrevueKm } from '../scoring/distance.js'
-import type { BlocPrescrit } from '../scoring/types.js'
+import { fetchGarminActivity } from '../garmin/client.js'
 import { asyncHandler } from '../lib/asyncHandler.js'
+import { enregistrerCalcul } from '../lib/resultats.js'
+import { validerParametresCoach } from '../lib/parametres.js'
+import { ROLES_PHASE } from '../moteur/phases.js'
+import { dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from '../moteur/blocs.js'
 
 const router = Router()
 
-// Étape 4 : déclenchement du moteur de scoring, identique que l'écriture
-// vienne de l'UI ou du canal MCP (qui proxie vers cette même route — voir
-// mcp/src/tools.ts). Synchrone, dans la requête : pas de champ de statut de
-// calcul ni de retry auto — un échec (ex : activité pas encore synchronisée
-// côté Garmin) est juste renvoyé dans la réponse, la séance reste écrite.
-async function maybeTriggerScoring(id: string, newGarminActivityId: unknown, previousGarminActivityId: unknown): Promise<string | undefined> {
+// Liaison d'une activité Garmin, identique que l'écriture vienne de l'UI ou
+// du canal MCP (qui proxie vers cette même route — voir mcp/src/tools.ts).
+// Déclenchée quand garmin_activity_id prend une nouvelle valeur non vide :
+// enregistre la distance réalisée et calcule les tests de la séance (calcul
+// validé d'emblée), quel que soit `condition_signalee`. Synchrone, dans la
+// requête, sans statut ni retry : un échec (ex : activité pas encore
+// synchronisée côté Garmin) est renvoyé dans `scoring_error`, la séance reste
+// écrite.
+async function maybeLinkGarmin(id: string, newGarminActivityId: unknown, previousGarminActivityId: unknown): Promise<string | undefined> {
   if (typeof newGarminActivityId !== 'string' || !newGarminActivityId) return undefined
   if (newGarminActivityId === previousGarminActivityId) return undefined
   try {
-    await runScoringPipeline(id, newGarminActivityId)
+    const activity = await fetchGarminActivity(newGarminActivityId)
+    db.prepare('UPDATE seances SET distance_realisee_km = ?, updated_at = ? WHERE id = ?')
+      .run(activity.summary.total_distance_km, new Date().toISOString(), id)
+    enregistrerCalcul(id, { ...activity, activity_id: newGarminActivityId }, true)
     return undefined
   } catch (err) {
     return (err as Error).message
@@ -27,7 +34,6 @@ async function maybeTriggerScoring(id: string, newGarminActivityId: unknown, pre
 
 const CATEGORIES = ['cardio', 'renforcement', 'competition', 'autre']
 const NATURES_EFFORT = ['continu', 'repetition_courte', 'non_applicable']
-const ZONES = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
 // Doivent rester alignés sur les CHECK de la table seances (db.ts).
 const TYPES = ['endurance', 'fractionne', 'cotes', 'recuperation', 'competition', 'autre']
 const ETATS = ['planifiee', 'en_cours', 'terminee', 'annulee']
@@ -47,27 +53,55 @@ function validateSeanceFields(body: Record<string, unknown>): string | null {
   if (body.categorie !== undefined && !CATEGORIES.includes(body.categorie as string)) return `categorie invalide : ${body.categorie}`
   if (body.nature_effort !== undefined && !NATURES_EFFORT.includes(body.nature_effort as string)) return `nature_effort invalide : ${body.nature_effort}`
   if (body.blocs_prescrits !== undefined) {
-    const err = validateBlocsPrescrits(body.blocs_prescrits)
+    const err = validerBlocs(body.blocs_prescrits)
     if (err) return err
   }
   if (body.tags !== undefined) {
     const err = validateTags(body.tags)
     if (err) return err
   }
-  return null
+  for (const k of ['duree_prescrite_min', 'nutrition_prevue_g_h', 'nutrition_realisee_g_h']) {
+    const v = body[k]
+    if (v !== undefined && v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || (k === 'duree_prescrite_min' && v === 0))) {
+      return `${k} doit être un nombre ${k === 'duree_prescrite_min' ? '> 0' : '≥ 0'} ou null`
+    }
+  }
+  if (body.nutrition_respectee !== undefined && body.nutrition_respectee !== null && typeof body.nutrition_respectee !== 'boolean') {
+    return 'nutrition_respectee doit être un booléen ou null'
+  }
+  if (body.phases_prescrites !== undefined && body.phases_prescrites !== null) {
+    const p = body.phases_prescrites
+    if (!Array.isArray(p)) return `phases_prescrites doit être un tableau de rôles (${ROLES_PHASE.join(', ')})`
+    for (const r of p) if (!(ROLES_PHASE as readonly string[]).includes(r)) return `rôle de phase invalide : ${r} (${ROLES_PHASE.join(', ')})`
+  }
+  return validerParametresCoach(body.parametres_coach)
 }
 
-function validateBlocsPrescrits(blocs: unknown): string | null {
-  if (blocs === undefined || blocs === null) return null
-  if (!Array.isArray(blocs)) return 'blocs_prescrits doit être un tableau'
-  for (const bloc of blocs) {
-    if (typeof bloc !== 'object' || bloc === null) return 'chaque bloc_prescrit doit être un objet'
-    const b = bloc as Record<string, unknown>
-    if (!ZONES.includes(b.zone_cible as string)) return `zone_cible invalide : ${b.zone_cible}`
-    if (typeof b.duree_min !== 'number' || b.duree_min <= 0) return 'duree_min doit être un nombre > 0'
-    if (b.repetitions !== undefined && typeof b.repetitions !== 'number') return 'repetitions doit être un nombre'
-  }
-  return null
+// Champs de la séance pour le moteur de tests : valeurs du coach et saisie de
+// la nutrition. Les JSON sont stockés en TEXT, le booléen en 0/1.
+const CHAMPS_MOTEUR = [
+  'duree_prescrite_min', 'nutrition_prevue_g_h', 'nutrition_respectee', 'nutrition_realisee_g_h',
+  'phases_prescrites', 'parametres_coach',
+]
+function versColonne(k: string, v: unknown): unknown {
+  if (v === undefined || v === null) return null
+  if (k === 'nutrition_respectee') return v ? 1 : 0
+  if (k === 'phases_prescrites' || k === 'parametres_coach') return JSON.stringify(v)
+  return v
+}
+
+// Phases et durée prescrites calculées depuis les blocs, ajoutées au corps de
+// la requête quand il ne les fournit pas et que `remplir` l'autorise. Un calcul
+// sans résultat (anciens blocs sans rôle, durée incomplète) ne remplace rien.
+function avecValeursDesBlocs(
+  body: Record<string, unknown>, blocs: Bloc[] | null | undefined, remplir: { phases: boolean; duree: boolean },
+): Record<string, unknown> {
+  const corps = { ...body }
+  const phases = phasesDepuisBlocs(blocs)
+  if (remplir.phases && corps.phases_prescrites === undefined && phases) corps.phases_prescrites = phases
+  const duree = dureeDepuisBlocs(blocs)
+  if (remplir.duree && corps.duree_prescrite_min === undefined && duree !== null) corps.duree_prescrite_min = duree
+  return corps
 }
 
 function validateTags(tags: unknown): string | null {
@@ -84,9 +118,10 @@ function deserialize(row: Record<string, unknown>) {
     ...row,
     condition_signalee: Boolean(row.condition_signalee),
     blocs_prescrits: row.blocs_prescrits ? JSON.parse(row.blocs_prescrits as string) : null,
-    effet_reel_brut: row.effet_reel_brut ? JSON.parse(row.effet_reel_brut as string) : null,
-    conformite: row.conformite ? JSON.parse(row.conformite as string) : null,
     tags: row.tags ? JSON.parse(row.tags as string) : [],
+    nutrition_respectee: row.nutrition_respectee == null ? null : Boolean(row.nutrition_respectee),
+    phases_prescrites: row.phases_prescrites ? JSON.parse(row.phases_prescrites as string) : null,
+    parametres_coach: row.parametres_coach ? JSON.parse(row.parametres_coach as string) : null,
   }
 }
 
@@ -129,11 +164,7 @@ router.post('/', asyncHandler(async (req, res) => {
   }
   const validationError = validateSeanceFields(req.body)
   if (validationError) { res.status(400).json({ error: validationError }); return }
-
-  const distancePrevueKm = estimateDistancePrevueKm(
-    (blocs_prescrits as BlocPrescrit[] | undefined) ?? null,
-    loadScoringConfig().estimation_distance,
-  )
+  const corps = avecValeursDesBlocs(req.body, req.body.blocs_prescrits, { phases: true, duree: true })
 
   const now = new Date().toISOString()
   const id = uuidv4()
@@ -141,10 +172,10 @@ router.post('/', asyncHandler(async (req, res) => {
     INSERT INTO seances (
       id, nom, date, contenu, type, etat, commentaire_coach,
       condition_signalee, garmin_activity_id, categorie, nature_effort, blocs_prescrits, tags,
-      distance_prevue_km,
+      ${CHAMPS_MOTEUR.join(', ')},
       created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${CHAMPS_MOTEUR.map(() => '?').join(', ')}, ?, ?)
   `).run(
     id, nom, date, contenu ?? '', type, etat ?? 'planifiee', commentaire_coach ?? '',
     condition_signalee ? 1 : 0,
@@ -153,11 +184,11 @@ router.post('/', asyncHandler(async (req, res) => {
     nature_effort ?? 'non_applicable',
     blocs_prescrits ? JSON.stringify(blocs_prescrits) : null,
     JSON.stringify(tags ?? []),
-    distancePrevueKm,
+    ...CHAMPS_MOTEUR.map(k => versColonne(k, corps[k])),
     now, now,
   )
 
-  const scoring_error = await maybeTriggerScoring(id, garmin_activity_id, null)
+  const scoring_error = await maybeLinkGarmin(id, garmin_activity_id, null)
   const data = deserialize(db.prepare('SELECT * FROM seances WHERE id = ?').get(id) as Record<string, unknown>)
   res.status(201).json(scoring_error ? { data, scoring_error } : { data })
 }))
@@ -175,14 +206,26 @@ router.put('/:id', asyncHandler(async (req, res) => {
   const validationError = validateSeanceFields(req.body)
   if (validationError) { res.status(400).json({ error: validationError }); return }
 
-  // effet_reel_brut est une sortie du moteur de scoring : jamais acceptée en
-  // écriture via create_seance/update_seance (MCP ou UI). distance_prevue_km
-  // suit la même règle (recalculée ci-dessous, jamais lue depuis req.body).
+  // distance_realisee_km vient de l'activité Garmin : jamais acceptée en
+  // écriture via create_seance/update_seance (MCP ou UI).
   const allowed = [
     'nom', 'date', 'contenu', 'type', 'etat', 'commentaire_coach',
     'condition_signalee', 'garmin_activity_id', 'categorie', 'nature_effort', 'blocs_prescrits', 'tags',
+    ...CHAMPS_MOTEUR,
   ]
-  const updates = Object.entries(req.body).filter(([k]) => allowed.includes(k))
+  // Phases et durée sont recalculées depuis les blocs si ceux-ci changent, ou
+  // remplies si elles sont vides : des valeurs corrigées à la main survivent au
+  // renvoi des mêmes blocs par le formulaire.
+  const blocsChanges = 'blocs_prescrits' in req.body
+    && JSON.stringify(req.body.blocs_prescrits ?? null) !== ((existing.blocs_prescrits as string | null) ?? 'null')
+  const blocs = 'blocs_prescrits' in req.body
+    ? req.body.blocs_prescrits
+    : existing.blocs_prescrits ? JSON.parse(existing.blocs_prescrits as string) : null
+  const corps = avecValeursDesBlocs(req.body, blocs, {
+    phases: blocsChanges || existing.phases_prescrites == null,
+    duree: blocsChanges || existing.duree_prescrite_min == null,
+  })
+  const updates = Object.entries(corps).filter(([k]) => allowed.includes(k))
   if (updates.length === 0) { res.json({ data: deserialize(existing as Record<string, unknown>) }); return }
 
   const fields = updates.map(([k]) => `${k} = ?`).join(', ')
@@ -190,48 +233,21 @@ router.put('/:id', asyncHandler(async (req, res) => {
     if (k === 'condition_signalee') return v ? 1 : 0
     if (k === 'blocs_prescrits') return v ? JSON.stringify(v) : null
     if (k === 'tags') return JSON.stringify(v ?? [])
+    if (CHAMPS_MOTEUR.includes(k)) return versColonne(k, v)
     return v
   })
 
-  // blocs_prescrits pilote distance_prevue_km — recalculée dès que le champ
-  // est touché (valeur envoyée ou existante sinon), jamais dérivée à part.
-  const blocsPrescritsFinal = 'blocs_prescrits' in req.body
-    ? (req.body.blocs_prescrits as BlocPrescrit[] | null)
-    : (existing.blocs_prescrits ? JSON.parse(existing.blocs_prescrits as string) : null)
-  const distancePrevueKm = estimateDistancePrevueKm(blocsPrescritsFinal, loadScoringConfig().estimation_distance)
-
-  // Activité Garmin déliée : les sorties du moteur ne correspondent plus à
-  // rien, on les efface (sinon elles restaient comptées dans le volume réalisé
-  // et le radar cumulé).
+  // Activité Garmin déliée : sa distance ne compte plus dans le volume réalisé.
   const garminDelie = 'garmin_activity_id' in req.body && !req.body.garmin_activity_id
-  const clearScoring = garminDelie ? ', effet_reel_brut = NULL, conformite = NULL, distance_realisee_km = NULL' : ''
+  const clearGarmin = garminDelie ? ', distance_realisee_km = NULL' : ''
 
-  db.prepare(`UPDATE seances SET ${fields}, distance_prevue_km = ?, updated_at = ?${clearScoring} WHERE id = ?`)
-    .run(...values, distancePrevueKm, new Date().toISOString(), req.params.id)
+  db.prepare(`UPDATE seances SET ${fields}, updated_at = ?${clearGarmin} WHERE id = ?`)
+    .run(...values, new Date().toISOString(), req.params.id)
 
-  const scoring_error = await maybeTriggerScoring(req.params.id, req.body.garmin_activity_id, existing.garmin_activity_id)
+  const scoring_error = await maybeLinkGarmin(req.params.id, req.body.garmin_activity_id, existing.garmin_activity_id)
   const data = deserialize(db.prepare('SELECT * FROM seances WHERE id = ?').get(req.params.id) as Record<string, unknown>)
   res.json(scoring_error ? { data, scoring_error } : { data })
 }))
-
-// 3.1 — radar PAR SÉANCE : proportions internes de l'impact de cette séance
-// entre les 7 axes, normalisées par la somme de ses propres valeurs (PAS la
-// même échelle que le radar cumulé — ne jamais mélanger les deux, voir 3.2
-// dans routes/radar_cumule.ts).
-router.get('/:id/radar', (req, res) => {
-  const row = db.prepare('SELECT effet_reel_brut FROM seances WHERE id = ?').get(req.params.id) as { effet_reel_brut: string | null } | undefined
-  if (!row) { res.status(404).json({ error: 'Séance introuvable' }); return }
-  if (!row.effet_reel_brut) {
-    res.status(409).json({ error: "Cette séance n'a pas encore été scorée (pas de garmin_activity_id lié, condition_signalee=true, ou calcul pas encore déclenché)" })
-    return
-  }
-  const effet = JSON.parse(row.effet_reel_brut) as Record<string, number>
-  const total = Object.values(effet).reduce((a, b) => a + b, 0)
-  const proportions = Object.fromEntries(
-    Object.entries(effet).map(([axe, v]) => [axe, total > 0 ? v / total : 0]),
-  )
-  res.json({ data: { proportions, effet_reel_brut: effet } })
-})
 
 router.delete('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM seances WHERE id = ?').get(req.params.id)

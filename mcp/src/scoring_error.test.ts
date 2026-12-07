@@ -1,5 +1,5 @@
 // create_seance / update_seance : l'API renvoie { data, scoring_error } quand le
-// moteur de scoring échoue (la séance est quand même écrite). Le MCP doit faire
+// calcul échoue (la séance est quand même écrite). Le MCP doit faire
 // remonter ce message à côté des champs de la séance.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -22,7 +22,7 @@ after(() => { server.close() })
 
 const tools = () => import('./tools.js')
 const VALID_ID = '3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e1b23'
-const seance = { id: VALID_ID, nom: 'x', effet_reel_brut: null }
+const seance = { id: VALID_ID, nom: 'x', distance_realisee_km: null }
 
 for (const [name, call] of [
   ['create_seance', (t: typeof import('./tools.js')) => t.createSeance({ nom: 'x', date: '2026-11-02', type: 'autre' })],

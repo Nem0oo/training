@@ -1,4 +1,4 @@
-import type { Seance, Stats, VMA, FCZone, PowerZone, SeanceRadar, RadarCumule, VolumePoint } from '../types'
+import type { DonneesSeance, Seance, Stats, VMA, FCZone, VolumePoint, ParametresTests, ResultatsSeance, ActiviteGarmin } from '../types'
 
 const BASE = '/api'
 
@@ -33,20 +33,17 @@ export const api = {
       return req<Seance[]>(`/seances${qs ? '?' + qs : ''}`)
     },
     get:    (id: string)                       => req<Seance>(`/seances/${id}`),
-    create: (data: Omit<Seance, 'id' | 'created_at' | 'updated_at'>) =>
+    create: (data: DonneesSeance) =>
       req<Seance>('/seances', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: string, data: Partial<Seance>) =>
       req<Seance>(`/seances/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) =>
       req<void>(`/seances/${id}`, { method: 'DELETE' }),
-    // 3.1 — jette (409) si pas encore scorée ; le composant appelant décide
-    // comment afficher cet état, voir components/SeanceRadar.tsx.
-    radar: (id: string) => req<SeanceRadar>(`/seances/${id}/radar`),
     tags: () => req<string[]>('/seances/tags'),
-  },
-  radarCumule: {
-    // 3.2 — jette (404) tant qu'aucune séance n'a été scorée.
-    get: () => req<RadarCumule>('/radar-cumule'),
+    resultats: (id: string) => req<ResultatsSeance>(`/seances/${id}/resultats`),
+    recalculer: (id: string) => req<ResultatsSeance>(`/seances/${id}/recalcul`, { method: 'POST' }),
+    activitesGarmin: (id: string) => req<ActiviteGarmin[]>(`/seances/${id}/activites-garmin`),
+    validerCalcul: (calculId: string) => req<ResultatsSeance>(`/calculs/${calculId}/valider`, { method: 'POST' }),
   },
   stats: {
     get: (weeks = 4) => req<Stats>(`/stats?weeks=${weeks}`),
@@ -66,12 +63,11 @@ export const api = {
       req<FCZone>(`/fc-zones/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     delete: (id: string) => req<void>(`/fc-zones/${id}`, { method: 'DELETE' }),
   },
-  powerZones: {
-    list:   ()                                                              => req<PowerZone[]>('/power-zones'),
-    create: (data: Pick<PowerZone, 'zone' | 'nom' | 'power_min' | 'power_max'>) =>
-      req<PowerZone>('/power-zones', { method: 'POST', body: JSON.stringify(data) }),
-    update: (id: string, data: Partial<PowerZone>) =>
-      req<PowerZone>(`/power-zones/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    delete: (id: string) => req<void>(`/power-zones/${id}`, { method: 'DELETE' }),
+  parametresTests: {
+    get: () => req<ParametresTests>('/parametres-tests'),
+    set: (groupe: string, cle: string, valeur: number | null) =>
+      req<ParametresTests>(`/parametres-tests/${groupe}/${cle}`, { method: 'PUT', body: JSON.stringify({ valeur }) }),
+    defaut: (groupe: string, cle: string) =>
+      req<ParametresTests>(`/parametres-tests/${groupe}/${cle}/defaut`, { method: 'POST' }),
   },
 }

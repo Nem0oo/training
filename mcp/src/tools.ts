@@ -1,8 +1,7 @@
 // Le serveur MCP n'a plus d'accès direct à la base SQLite : il proxie tous
 // les appels vers le service `api`, qui reste l'unique propriétaire de
-// l'écriture (et, à terme, du déclenchement du moteur de scoring — voir
-// étape 4 de la spec scoring séances). Ça garantit que MCP et UI passent
-// par exactement le même code serveur.
+// l'écriture et du déclenchement des calculs. Ça garantit que MCP et UI
+// passent par exactement le même code serveur.
 const API_BASE = process.env.API_INTERNAL_URL ?? 'http://api:3001'
 const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY
 
@@ -16,9 +15,10 @@ async function apiRequest<T>(path: string, options?: RequestInit): Promise<T> {
   return json?.data as T
 }
 
-// Écriture d'une séance : l'API renvoie { data, scoring_error } quand le moteur
-// de scoring échoue (la séance est écrite quand même). Le message est ajouté
-// aux champs de la séance pour que le client MCP le voie.
+// Écriture d'une séance : l'API renvoie { data, scoring_error } quand la
+// récupération de l'activité Garmin ou le calcul échoue (la séance est écrite
+// quand même). Le message est ajouté aux champs de la séance pour que le
+// client MCP le voie.
 async function apiWriteSeance(path: string, options: RequestInit) {
   const json = await apiRequestRaw(path, options)
   return json.scoring_error ? { ...json.data, scoring_error: json.scoring_error } : json.data
@@ -79,6 +79,16 @@ export function listTags() {
   return apiRequest('/api/seances/tags')
 }
 
+// Valeurs du coach et saisie de la nutrition, utilisées par les tests de séance.
+export interface ValeursCoach {
+  duree_prescrite_min?: number | null
+  nutrition_prevue_g_h?: number | null
+  nutrition_respectee?: boolean | null
+  nutrition_realisee_g_h?: number | null
+  phases_prescrites?: string[] | null
+  parametres_coach?: Record<string, Record<string, number | null>> | null
+}
+
 export function createSeance(data: {
   nom: string
   date: string
@@ -92,7 +102,7 @@ export function createSeance(data: {
   nature_effort?: string
   blocs_prescrits?: unknown
   tags?: string[]
-}) {
+} & ValeursCoach) {
   return apiWriteSeance('/api/seances', { method: 'POST', body: JSON.stringify(data) })
 }
 
@@ -109,7 +119,7 @@ export async function updateSeance(id: string, data: {
   nature_effort?: string
   blocs_prescrits?: unknown
   tags?: string[]
-}) {
+} & ValeursCoach) {
   return apiWriteSeance(seancePath(id), { method: 'PUT', body: JSON.stringify(data) })
 }
 
@@ -129,17 +139,17 @@ export function listFcZones() {
   return apiRequest('/api/fc-zones')
 }
 
-export function listPowerZones() {
-  return apiRequest('/api/power-zones')
-}
 
-// 3.1 — radar par séance (proportions internes, échelle propre à la séance).
-export async function getSeanceRadar(id: string) {
-  return apiRequest(`${seancePath(id)}/radar`)
-}
-
-// 3.2 — radar cumulé (état de forme global, échelle EMA — jamais la même
-// échelle que le radar par séance, ne pas les confondre côté appelant).
-export function getRadarCumule() {
-  return apiRequest('/api/radar-cumule')
+// Résultats des tests de séance (calcul courant), pour une séance ou une
+// période, sans les séries de détail.
+export async function getResultatsTests(params: { seance_id?: string; from?: string; to?: string }) {
+  const qs = new URLSearchParams()
+  if (params.seance_id) {
+    if (!UUID_RE.test(params.seance_id)) throw new Error(`id invalide (UUID attendu) : ${params.seance_id}`)
+    qs.set('seance_id', params.seance_id)
+  }
+  if (params.from) qs.set('from', params.from)
+  if (params.to) qs.set('to', params.to)
+  const query = qs.toString()
+  return apiRequest(`/api/resultats${query ? '?' + query : ''}`)
 }
