@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useState } from 'react'
+import { api } from '../lib/api'
+import type { Calcul, ResultatTest, ResultatsSeance } from '../types'
+import { GraphiqueTemps, type Axe, type Bande, type Repere, type Segment } from './GraphiqueTemps'
+
+const COULEURS = {
+  fc: '#ef4444',
+  allure: '#38bdf8',
+  brut: '#f97316',
+  ajuste: '#a78bfa',
+  altitude: '#94a3b8',
+  horsFenetre: 'rgba(148,163,184,0.10)',
+  decrochageBrut: 'rgba(249,115,22,0.16)',
+  decrochageAjuste: 'rgba(167,139,250,0.16)',
+}
+
+const LIBELLES_PHASE: Record<string, string> = {
+  echauffement: 'Échauffement', ef: 'EF', bloc: 'Bloc', recuperation: 'Récup.', retour_calme: 'Retour au calme',
+}
+
+const nb = (v: number | null | undefined, d = 1) =>
+  v == null ? '—' : v.toLocaleString('fr', { maximumFractionDigits: d, minimumFractionDigits: 0 })
+const signe = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nb(Math.abs(v), d)}`)
+const allure = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+const duree = (s: number) => {
+  const m = Math.round(s / 60)
+  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`
+}
+const date = (iso: string) => new Date(iso).toLocaleString('fr', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+function etendue(series: (number | null)[][], marge = 0.06): [number, number] {
+  let lo = Infinity, hi = -Infinity
+  for (const s of series) for (const v of s) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v) }
+  if (!Number.isFinite(lo)) return [0, 1]
+  const d = hi - lo || 1
+  return [lo - d * marge, hi + d * marge]
+}
+
+// Allure : bornes robustes (1er et 99e centiles), les arrêts donnent des valeurs extrêmes.
+function etendueRobuste(s: (number | null)[]): [number, number] {
+  const v = s.filter((x): x is number => x != null).sort((a, b) => a - b)
+  if (!v.length) return [240, 480]
+  const lo = v[Math.floor(v.length * 0.01)], hi = v[Math.min(v.length - 1, Math.floor(v.length * 0.99))]
+  const d = hi - lo || 30
+  return [lo - d * 0.1, hi + d * 0.1]
+}
+
+type Zone = { debut_s: number; duree_s: number } | null
+type Droite = { pente: number; ordonnee: number } | null
+
+function Graphiques({ calcul }: { calcul: Calcul }) {
+  const { detail, contexte, resultats, decoupage } = calcul
+  const total = contexte.duree_s
+  const [vue, setVueBrute] = useState<[number, number]>([0, total])
+  useEffect(() => setVueBrute([0, total]), [calcul.id, total])
+  const setVue = useCallback((a: number, b: number) => {
+    const w = Math.max(120, Math.min(total, b - a))
+    const debut = Math.max(0, Math.min(total - w, a))
+    setVueBrute([debut, debut + w])
+  }, [total])
+  const zoom = (k: number) => setVue((vue[0] + vue[1]) / 2 - ((vue[1] - vue[0]) * k) / 2, (vue[0] + vue[1]) / 2 + ((vue[1] - vue[0]) * k) / 2)
+  const decale = (k: number) => setVue(vue[0] + (vue[1] - vue[0]) * k, vue[1] + (vue[1] - vue[0]) * k)
+
+  const t4 = resultats.find(r => r.test_id === 'T4' && r.statut === 'evalue')
+  const t3 = resultats.find(r => r.test_id === 'T3' && r.statut === 'evalue')
+  const t2 = resultats.find(r => r.test_id === 'T2')
+  const fenetre = ((t4 ?? t3)?.details.fenetre as { debut_s: number; fin_s: number } | undefined) ?? null
+  const zones = (t4?.details.decrochage ?? {}) as { brut?: Zone; ajuste?: Zone }
+  const tendances = (t4?.details.tendance ?? {}) as { brut?: Droite; ajuste?: Droite }
+
+  const horsFenetre: Bande[] = fenetre
+    ? [{ a: 0, b: fenetre.debut_s, couleur: COULEURS.horsFenetre }, { a: fenetre.fin_s, b: total, couleur: COULEURS.horsFenetre }]
+    : []
+  const reperes: Repere[] = decoupage.phases.length > 1
+    ? decoupage.phases.map(p => ({ x: p.debut_s, label: p.role ? LIBELLES_PHASE[p.role] : undefined }))
+    : []
+
+  const [fcLo, fcHi] = etendue([detail.fc], 0.05)
+  const axeFc: Axe = { lo: fcLo, hi: fcHi, couleur: COULEURS.fc, format: v => String(Math.round(v)) }
+  const [alLo, alHi] = etendueRobuste(detail.allure_s_km)
+  const axeAllure: Axe = { lo: alLo, hi: alHi, inverse: true, couleur: COULEURS.allure, format: allure }
+  const fcMax = t2?.parametres.test.fc_max
+  const segFc: Segment[] = fcMax != null && fcMax > fcLo && fcMax < fcHi
+    ? [{ x0: 0, x1: total, y0: fcMax, y1: fcMax, axe: 'G', couleur: COULEURS.fc, tirets: '6 4' }] : []
+
+  const [rLo, rHi] = etendue([detail.rendement_brut, detail.rendement_ajuste], 0.08)
+  const axeR: Axe = { lo: rLo, hi: rHi, format: v => String(Math.round(v)) }
+  const segR: Segment[] = []
+  if (fenetre) {
+    for (const [v, couleur] of [['brut', COULEURS.brut], ['ajuste', COULEURS.ajuste]] as const) {
+      const d = tendances[v]
+      if (d) segR.push({ x0: fenetre.debut_s, x1: fenetre.fin_s, y0: d.ordonnee + d.pente * fenetre.debut_s, y1: d.ordonnee + d.pente * fenetre.fin_s, axe: 'G', couleur, tirets: '8 4' })
+    }
+  }
+  const bandesR: Bande[] = [...horsFenetre]
+  if (zones.brut) bandesR.push({ a: zones.brut.debut_s, b: zones.brut.debut_s + zones.brut.duree_s, couleur: COULEURS.decrochageBrut })
+  if (zones.ajuste) bandesR.push({ a: zones.ajuste.debut_s, b: zones.ajuste.debut_s + zones.ajuste.duree_s, couleur: COULEURS.decrochageAjuste })
+
+  const [aLo, aHi] = etendue([detail.altitude], 0.1)
+  const axeAlt: Axe = { lo: aLo, hi: aHi, format: v => String(Math.round(v)) }
+
+  const legende = (items: [string, string, boolean?][]) => (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-400 px-1">
+      {items.map(([c, l, tirets]) => (
+        <span key={l} className="flex items-center gap-1">
+          <span className="inline-block w-4 border-t-2" style={{ borderColor: c, borderStyle: tirets ? 'dashed' : 'solid' }} />{l}
+        </span>
+      ))}
+    </div>
+  )
+  const btn = 'px-2.5 py-1 rounded-md bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs'
+
+  return (
+    <div className="bg-slate-800 rounded-xl p-3 space-y-3">
+      <div>
+        <p className="text-xs font-medium text-slate-400 mb-1 px-1">FC (bpm) et allure (min/km)</p>
+        <GraphiqueTemps t={detail.t} vue={vue} setVue={setVue} hauteur={200} axeG={axeFc} axeD={axeAllure}
+          bandes={horsFenetre} segments={segFc} reperes={reperes}
+          series={[{ y: detail.allure_s_km, axe: 'D', couleur: COULEURS.allure, epaisseur: 1.2 }, { y: detail.fc, axe: 'G', couleur: COULEURS.fc }]} />
+        {legende([[COULEURS.fc, 'FC'], [COULEURS.allure, 'Allure'], ...(segFc.length ? [[COULEURS.fc, 'FC max (T2)', true] as [string, string, boolean]] : [])])}
+      </div>
+      <div>
+        <p className="text-xs font-medium text-slate-400 mb-1 px-1">Rendement : battements par km (plus bas = mieux)</p>
+        <GraphiqueTemps t={detail.t} vue={vue} setVue={setVue} hauteur={180} axeG={axeR}
+          bandes={bandesR} segments={segR} reperes={reperes}
+          series={[{ y: detail.rendement_ajuste, axe: 'G', couleur: COULEURS.ajuste, tirets: '5 3' }, { y: detail.rendement_brut, axe: 'G', couleur: COULEURS.brut, epaisseur: 1.6 }]} />
+        {legende([[COULEURS.brut, 'Allure brute'], [COULEURS.ajuste, 'Allure ajustée à la pente', true]])}
+        {(zones.brut || zones.ajuste) && <p className="text-[11px] text-slate-500 px-1">Zone colorée : décrochage (orange : brute, violet : ajustée).</p>}
+        {fenetre && <p className="text-[11px] text-slate-500 px-1">Zone grisée : hors fenêtre analysée. Pointillés longs : tendance.</p>}
+      </div>
+      <div>
+        <p className="text-xs font-medium text-slate-400 mb-1 px-1">Altitude (m)</p>
+        <GraphiqueTemps t={detail.t} vue={vue} setVue={setVue} hauteur={110} axeG={axeAlt} reperes={reperes}
+          series={[{ y: detail.altitude, axe: 'G', couleur: COULEURS.altitude, aire: true, epaisseur: 1.2 }]} />
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 px-1">
+        <span className="text-xs text-slate-500 mr-1">Zoom</span>
+        <button className={btn} onClick={() => zoom(0.5)} aria-label="Zoom avant">+</button>
+        <button className={btn} onClick={() => zoom(2)} aria-label="Zoom arrière">−</button>
+        <button className={btn} onClick={() => decale(-0.3)} aria-label="Décaler à gauche">←</button>
+        <button className={btn} onClick={() => decale(0.3)} aria-label="Décaler à droite">→</button>
+        <button className={btn} onClick={() => setVue(0, total)}>Tout voir</button>
+        {vue[1] - vue[0] < total && <span className="text-xs text-slate-500">{duree(vue[0])} → {duree(vue[1])}</span>}
+      </div>
+    </div>
+  )
+}
+
+// Texte de la valeur d'un test évalué, selon le test.
+function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: boolean | null }[] {
+  const m = r.mesures
+  const p = m.principal
+  switch (r.test_id) {
+    case 'T1': return [{ texte: `${nb(p.valeur, 0)} % de la durée prescrite`, reussi: p.reussi }]
+    case 'T2':
+    case 'T8': {
+      const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
+      return [{ texte: `${nb(p.valeur, 0)} % du temps dans la plage (au-dessus ${nb(d.au_dessus_pct, 0)} %, en dessous ${nb(d.en_dessous_pct, 0)} %)`, reussi: p.reussi }]
+    }
+    case 'T3': return (['brut', 'ajuste'] as const).map(v => ({
+      label: v === 'brut' ? 'Brute' : 'Ajustée', texte: `${signe(m[v]?.valeur)} %/h`, reussi: m[v]?.reussi ?? null,
+    }))
+    case 'T4': return (['brut', 'ajuste'] as const).map(v => ({
+      label: v === 'brut' ? 'Brute' : 'Ajustée',
+      texte: !m[v] || m[v].valeur == null ? '—' : m[v].valeur === 0 ? 'aucun décrochage' : `${nb(m[v].valeur)} min (${nb(m[v].score, 0)} % de la course)`,
+      reussi: m[v]?.reussi ?? null,
+    }))
+    case 'T6': return [{ texte: `${signe(p.valeur, 0)} g/h par rapport au prévu`, reussi: p.reussi }]
+    default: return Object.entries(m).map(([k, x]) => ({ label: k === 'principal' ? undefined : k, texte: `${nb(x.valeur)} (score ${nb(x.score)})`, reussi: x.reussi }))
+  }
+}
+
+function LigneTest({ r }: { r: ResultatTest }) {
+  return (
+    <div className="px-4 py-3 space-y-1">
+      <div className="text-sm text-slate-100">
+        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}
+      </div>
+      {r.statut === 'evalue' ? (
+        valeurs(r).map((v, i) => (
+          <div key={i} className="flex items-baseline gap-2 text-sm">
+            {v.label && <span className="w-16 text-xs text-slate-500">{v.label}</span>}
+            <span className="text-slate-200">{v.texte}</span>
+            {v.reussi === true && <span className="text-xs text-green-400">réussi</span>}
+            {v.reussi === false && <span className="text-xs text-red-400">manqué</span>}
+          </div>
+        ))
+      ) : (
+        <p className="text-sm text-slate-400">
+          {r.statut === 'non_applicable' ? 'Non applicable' : 'Non évaluable'}{r.raison ? ` — ${r.raison}` : ''}
+        </p>
+      )}
+      {r.representatif === 'peut_etre_non' && (
+        <p className="text-xs text-amber-400">Peut être non représentatif{r.raison_representatif ? ` — ${r.raison_representatif}` : ''}</p>
+      )}
+      {r.representatif === 'non' && (
+        <p className="text-xs text-amber-400">Non représentatif{r.raison_representatif ? ` — ${r.raison_representatif}` : ''}</p>
+      )}
+    </div>
+  )
+}
+
+export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string; garminActivityId: string | null }) {
+  const [data, setData] = useState<ResultatsSeance | null>(null)
+  const [affiche, setAffiche] = useState<'courant' | 'en_attente'>('courant')
+  const [occupe, setOccupe] = useState(false)
+  const [erreur, setErreur] = useState<string | null>(null)
+
+  useEffect(() => {
+    setData(null)
+    api.seances.resultats(seanceId).then(setData).catch(e => setErreur((e as Error).message))
+  }, [seanceId, garminActivityId])
+
+  async function action(f: () => Promise<ResultatsSeance>, ensuite: 'courant' | 'en_attente') {
+    setOccupe(true)
+    setErreur(null)
+    try { setData(await f()); setAffiche(ensuite) } catch (e) { setErreur((e as Error).message) } finally { setOccupe(false) }
+  }
+
+  if (!garminActivityId) return null
+  const calcul = affiche === 'en_attente' && data?.en_attente ? data.en_attente : data?.courant ?? data?.en_attente ?? null
+  const c = calcul?.contexte
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xs font-medium text-orange-400 uppercase tracking-wide">Analyse de la séance</h2>
+        <button
+          onClick={() => action(() => api.seances.recalculer(seanceId), 'en_attente')}
+          disabled={occupe}
+          className="text-xs text-slate-400 hover:text-orange-400 px-2 py-1 rounded hover:bg-slate-800 disabled:opacity-50"
+        >
+          {occupe ? 'Calcul…' : 'Recalculer'}
+        </button>
+      </div>
+      {erreur && <p className="text-sm text-red-400">{erreur}</p>}
+      {data && !calcul && <p className="text-sm text-slate-500">Pas encore de calcul pour cette activité : lance un recalcul.</p>}
+
+      {data?.en_attente && data.courant && (
+        <div className="bg-amber-900/30 border border-amber-800/60 rounded-xl px-4 py-3 space-y-2">
+          <p className="text-xs text-amber-300">
+            Recalcul du {date(data.en_attente.calcule_le)} en attente de validation : le calcul du {date(data.courant.calcule_le)} reste affiché par défaut.
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => setAffiche(affiche === 'courant' ? 'en_attente' : 'courant')} className="text-xs px-3 py-1.5 rounded-lg bg-slate-700 text-slate-200">
+              {affiche === 'courant' ? 'Voir le recalcul' : 'Voir le calcul validé'}
+            </button>
+            <button onClick={() => action(() => api.seances.validerCalcul(data.en_attente!.id), 'courant')} disabled={occupe}
+              className="text-xs px-3 py-1.5 rounded-lg bg-orange-500 text-white disabled:opacity-50">
+              Valider le recalcul
+            </button>
+          </div>
+        </div>
+      )}
+
+      {calcul && c && (
+        <>
+          <p className="text-xs text-slate-500">
+            {calcul.valide_le ? 'Calculé' : 'Recalculé (non validé)'} le {date(calcul.calcule_le)} · {duree(c.duree_s)}
+            {c.distance_km != null && ` · ${nb(c.distance_km, 2)} km`}
+            {c.allure_moyenne_s_km != null && ` · ${allure(c.allure_moyenne_s_km)} /km`}
+            {c.fc_moyenne != null && ` · FC ${nb(c.fc_moyenne, 0)}`}
+            {` · D+ ${nb(c.denivele_positif_m, 0)} m / D− ${nb(c.denivele_negatif_m, 0)} m`}
+            {c.temperature_moyenne_c != null && ` · ${nb(c.temperature_moyenne_c, 0)} °C`}
+          </p>
+          {!calcul.decoupage.conforme && calcul.decoupage.raison && (
+            <p className="text-xs text-amber-400">Phases : {calcul.decoupage.raison}.</p>
+          )}
+          <Graphiques calcul={calcul} />
+          <div className="bg-slate-800 rounded-xl overflow-hidden divide-y divide-slate-700/50">
+            {calcul.resultats.length === 0
+              ? <p className="px-4 py-3 text-sm text-slate-500">Aucun test pour ce type de séance.</p>
+              : calcul.resultats.map(r => <LigneTest key={r.test_id} r={r} />)}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

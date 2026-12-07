@@ -2,6 +2,8 @@ import Database from 'better-sqlite3'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { mkdirSync } from 'fs'
+import { migrerVersMoteurTests } from './lib/migrations.js'
+import { initialiserParametres } from './lib/parametres-init.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const dataDir = process.env.DATA_DIR ?? join(__dirname, '../../data')
@@ -48,11 +50,12 @@ try {
   db.exec(`ALTER TABLE seances ADD COLUMN commentaire_coach TEXT NOT NULL DEFAULT ''`)
 } catch { /* column already exists */ }
 
-// Colonnes du moteur de scoring (voir Course 2026-2027 / scoring séances).
-// Pas de CHECK ici : ALTER TABLE ADD COLUMN a des limites sur les contraintes
-// multi-colonnes selon la version SQLite embarquée ; la validation vit dans
-// les routes (voir routes/seances.ts).
+// Pas de CHECK sur les colonnes ajoutées : ALTER TABLE ADD COLUMN a des
+// limites sur les contraintes selon la version SQLite embarquée ; la
+// validation vit dans les routes (voir routes/seances.ts).
 try {
+  // Case « environnement défavorable » : marque la séance « peut être non
+  // représentative » à l'affichage, sans effet sur les calculs.
   db.exec(`ALTER TABLE seances ADD COLUMN condition_signalee INTEGER NOT NULL DEFAULT 0`)
 } catch { /* column already exists */ }
 try {
@@ -70,59 +73,25 @@ try {
   db.exec(`ALTER TABLE seances ADD COLUMN blocs_prescrits TEXT`)
 } catch { /* column already exists */ }
 try {
-  // Sortie du moteur (effet_reel_brut, 7 axes) — jamais écrit par
-  // create_seance/update_seance, uniquement par le calcul déclenché en 2.2/2.3.
-  db.exec(`ALTER TABLE seances ADD COLUMN effet_reel_brut TEXT`)
-} catch { /* column already exists */ }
-try {
-  // Résultat de conformité (2.2), calculé par le moteur mais jusqu'ici jamais
-  // persisté (seul facteur_execution en dérivait) — ajouté pour l'affichage
-  // UI (point 6 de la spec UI complémentaire), même statut en écriture que
-  // effet_reel_brut : jamais accepté via create_seance/update_seance.
-  db.exec(`ALTER TABLE seances ADD COLUMN conformite TEXT`)
-} catch { /* column already exists */ }
-try {
   // Tags libres, tableau JSON de strings — accepté en écriture via
   // create_seance/update_seance (voir routes/seances.ts).
   db.exec(`ALTER TABLE seances ADD COLUMN tags TEXT`)
 } catch { /* column already exists */ }
 try {
-  // Volume prévu (km), dérivé de blocs_prescrits par estimateDistancePrevueKm
-  // (voir scoring/distance.ts) — recalculé à chaque create/update, jamais
-  // accepté directement du client (même statut que effet_reel_brut).
-  db.exec(`ALTER TABLE seances ADD COLUMN distance_prevue_km REAL`)
-} catch { /* column already exists */ }
-try {
-  // Volume réalisé (km), lu directement depuis l'activité Garmin
-  // (summary.total_distance_km) au moment du scoring (pipeline.ts) — jamais
-  // accepté directement du client.
+  // Volume réalisé (km), lu depuis l'activité Garmin
+  // (summary.total_distance_km) quand elle est liée — jamais accepté
+  // directement du client.
   db.exec(`ALTER TABLE seances ADD COLUMN distance_realisee_km REAL`)
 } catch { /* column already exists */ }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS power_zones (
-    id TEXT PRIMARY KEY,
-    zone TEXT NOT NULL UNIQUE CHECK(zone IN ('Z1','Z2','Z3','Z4','Z5')),
-    nom TEXT NOT NULL,
-    power_min INTEGER NOT NULL CHECK(power_min >= 0),
-    power_max INTEGER,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );
+// Schéma du moteur de tests (ancien moteur retiré, colonnes et tables des
+// résultats ajoutées), après une copie complète de la base à côté d'elle.
+const horodatage = new Date().toISOString().replace(/[:.]/g, '-')
+if (migrerVersMoteurTests(db, join(dataDir, `training.db.avant-moteur-tests-${horodatage}.bak`))) {
+  console.log('Base mise au schéma du moteur de tests (sauvegarde dans le dossier de données)')
+}
 
-  -- État persistant du radar cumulé (2.4) — un seul athlète, une seule ligne
-  -- (id fixe 'singleton'). Mis à jour par EMA à chaque séance scorée.
-  CREATE TABLE IF NOT EXISTS radar_cumule (
-    id TEXT PRIMARY KEY,
-    endurance_fondamentale REAL NOT NULL,
-    seuil_lactique REAL NOT NULL,
-    vo2max REAL NOT NULL,
-    vma REAL NOT NULL,
-    resistance_musculaire REAL NOT NULL,
-    economie_course REAL NOT NULL,
-    resilience_thermique REAL NOT NULL,
-    updated_at TEXT NOT NULL
-  );
-`)
+// Paramètres des tests de séance : valeurs par défaut copiées si absentes.
+initialiserParametres(db)
 
 export default db

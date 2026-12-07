@@ -7,8 +7,8 @@ import seancesRouter from './routes/seances.js'
 import statsRouter from './routes/stats.js'
 import vmaRouter from './routes/vma.js'
 import fcZonesRouter from './routes/fc_zones.js'
-import powerZonesRouter from './routes/power_zones.js'
-import radarCumuleRouter from './routes/radar_cumule.js'
+import parametresTestsRouter from './routes/parametres_tests.js'
+import resultatsRouter from './routes/resultats.js'
 
 export interface AppSecrets {
   apiPassword: string
@@ -81,12 +81,12 @@ export function createApp({ apiPassword, jwtSecret, internalApiKey }: AppSecrets
     }
   }
 
+  app.use('/api', requireAuth, resultatsRouter)
   app.use('/api/seances', requireAuth, seancesRouter)
   app.use('/api/stats', requireAuth, statsRouter)
   app.use('/api/vma', requireAuth, vmaRouter)
   app.use('/api/fc-zones', requireAuth, fcZonesRouter)
-  app.use('/api/power-zones', requireAuth, powerZonesRouter)
-  app.use('/api/radar-cumule', requireAuth, radarCumuleRouter)
+  app.use('/api/parametres-tests', requireAuth, parametresTestsRouter)
 
   app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err)

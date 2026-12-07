@@ -27,7 +27,6 @@ for (const [name, call] of [
   ['delete_seance', (t: typeof import('./tools.js'), id: string) => t.deleteSeance(id)],
   ['update_seance', (t: typeof import('./tools.js'), id: string) => t.updateSeance(id, { nom: 'x' })],
   ['get_seance', (t: typeof import('./tools.js'), id: string) => t.getSeance(id)],
-  ['get_seance_radar', (t: typeof import('./tools.js'), id: string) => t.getSeanceRadar(id)],
 ] as const) {
   test(`${name} refuse un id de type path traversal sans appeler l'API`, async () => {
     const t = await tools()
@@ -46,9 +45,19 @@ test('get_seance avec un UUID valide appelle /api/seances/<id>', async () => {
   assert.deepEqual(requests, [{ method: 'GET', url: `/api/seances/${VALID_ID}` }])
 })
 
-test('get_seance_radar avec un UUID valide appelle /api/seances/<id>/radar', async () => {
+test("les outils de l'ancien moteur (zones de puissance, radars) n'existent plus", async () => {
+  const t = await tools() as Record<string, unknown>
+  for (const name of ['listPowerZones', 'getSeanceRadar', 'getRadarCumule']) assert.equal(t[name], undefined, name)
+})
+
+test('get_resultats_tests lit les résultats par séance ou par période', async () => {
   const t = await tools()
   requests.length = 0
-  await t.getSeanceRadar(VALID_ID)
-  assert.deepEqual(requests, [{ method: 'GET', url: `/api/seances/${VALID_ID}/radar` }])
+  await t.getResultatsTests({ seance_id: VALID_ID })
+  await t.getResultatsTests({ from: '2026-08-01', to: '2026-08-31' })
+  assert.deepEqual(requests, [
+    { method: 'GET', url: `/api/resultats?seance_id=${VALID_ID}` },
+    { method: 'GET', url: '/api/resultats?from=2026-08-01&to=2026-08-31' },
+  ])
+  await assert.rejects(() => t.getResultatsTests({ seance_id: '../calculs' }), /id invalide/)
 })

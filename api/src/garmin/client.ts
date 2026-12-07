@@ -1,4 +1,33 @@
-import type { GarminActivity } from '../scoring/types.js'
+// Séries renvoyées par garmin-gateway, une valeur par enregistrement FIT,
+// alignées sur `timestamps`. Une valeur manquante vaut null ; une série absente
+// de tout le fichier vaut null en entier.
+export const SERIES_NAMES = [
+  'hr_bpm', 'speed_kmh', 'distance_km', 'altitude_m', 'cadence', 'power_w', 'temperature_c',
+] as const
+export type SeriesName = typeof SERIES_NAMES[number]
+
+// Tour Garmin (message `lap` du FIT), dans l'ordre du fichier.
+export interface GarminLap {
+  start_time: string | null
+  duration_s: number | null
+  trigger: string | null
+  intensity: string | null
+  wkt_step_index: number | null
+}
+
+// Activité Garmin telle que renvoyée par garmin-gateway
+// (GET /api/v1/activities/{id}/series).
+export interface GarminActivity {
+  activity_id: string
+  summary: {
+    duration_seconds: number
+    start_time: string
+    end_time: string
+    total_distance_km: number | null
+  }
+  series: { timestamps: string[] } & Record<SeriesName, (number | null)[] | null>
+  laps: GarminLap[]
+}
 
 // Appel HTTP public vers l'API REST en lecture seule de garmin-gateway
 // (service séparé, voir README), authentifié par la clé `REST_API_KEY` du
@@ -22,5 +51,34 @@ export async function fetchGarminActivity(activityId: string): Promise<GarminAct
     const body = await res.text().catch(() => '')
     throw new Error(`Échec de récupération de l'activité Garmin ${activityId} : HTTP ${res.status} ${body}`.trim())
   }
-  return (await res.json()) as GarminActivity
+  const activity = (await res.json()) as GarminActivity
+  // Un gateway antérieur aux tours ne renvoie pas `laps` : aucune phase.
+  return { ...activity, laps: activity.laps ?? [] }
+}
+
+// Résumé d'une activité Garmin (GET /api/v1/activities?date=YYYY-MM-DD).
+export interface GarminActivitySummary {
+  activity_id: string
+  name: string | null
+  start_time_local: string | null
+  duration_s: number | null
+  distance_km: number | null
+  type: string | null
+}
+
+// Activités Garmin commencées à la date donnée (date locale de Garmin).
+export async function listGarminActivities(date: string): Promise<GarminActivitySummary[]> {
+  const baseUrl = process.env.GARMIN_BASE_URL
+  const apiKey = process.env.GARMIN_API_KEY
+  if (!baseUrl || !apiKey) {
+    throw new Error('GARMIN_BASE_URL and GARMIN_API_KEY environment variables are required to list Garmin activities')
+  }
+  const res = await fetch(`${baseUrl}/api/v1/activities?date=${encodeURIComponent(date)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  })
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`Échec de récupération des activités Garmin du ${date} : HTTP ${res.status} ${body}`.trim())
+  }
+  return ((await res.json()) as { activities: GarminActivitySummary[] }).activities
 }

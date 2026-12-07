@@ -8,11 +8,9 @@ import {
   deleteSeance,
   getStats,
   listFcZones,
-  listPowerZones,
-  getSeanceRadar,
-  getRadarCumule,
   listTags,
   getVolume,
+  getResultatsTests,
 } from './tools.js'
 import { authenticateRequest } from './auth.js'
 
@@ -29,11 +27,33 @@ const seanceEtat = z.enum(['planifiee', 'en_cours', 'terminee', 'annulee'])
 const seanceCategorie = z.enum(['cardio', 'renforcement', 'competition', 'autre'])
 const natureEffort = z.enum(['continu', 'repetition_courte', 'non_applicable'])
 const zoneCible = z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z5'])
-const blocPrescrit = z.object({
-  zone_cible: zoneCible,
-  duree_min: z.number().positive(),
-  repetitions: z.number().positive().describe('Informatif seulement, non utilisé par le moteur de conformité').optional(),
+const rolePhase = z.enum(['echauffement', 'ef', 'bloc', 'recuperation', 'retour_calme'])
+// Étape de montre : rôle (sinon celui du bloc parent), libellé, zone, durée ;
+// `repetitions` la répète. Trois niveaux d'imbrication au plus (limite de l'API).
+const etapeFeuille = z.object({
+  role: rolePhase.optional(),
+  libelle: z.string().optional(),
+  zone_cible: zoneCible.optional(),
+  duree_min: z.number().positive().optional(),
+  repetitions: z.number().int().min(1).max(50).optional(),
 })
+const avecEtapes = <T extends z.ZodTypeAny>(etape: T) => etapeFeuille.extend({ etapes: z.array(etape).min(1).optional() })
+const blocPrescrit = avecEtapes(avecEtapes(avecEtapes(etapeFeuille)))
+  .describe("Bloc de la séance, dans l'ordre, tel que poussé sur la montre : une étape (duree_min) ou un groupe d'étapes (etapes), répété `repetitions` fois. Ex. échauffement 15' EF + 3 × (20\" rapide, 40\" lent) : { role: 'echauffement', etapes: [{ duree_min: 15, zone_cible: 'Z1' }, { repetitions: 3, etapes: [{ duree_min: 0.33, libelle: 'rapide' }, { duree_min: 0.67, libelle: 'lent' }] }] }")
+const conditionSignalee = z.boolean().describe("Environnement défavorable (fatigue, vent, chaleur, tout ce que Garmin ne mesure pas) : la séance est marquée « peut être non représentative » à l'affichage, sans effet sur les calculs. Distinct du commentaire_coach.")
+const garminActivityId = z.string().describe("ID de l'activité Garmin liée ; une nouvelle valeur récupère l'activité (distance réalisée) et calcule les tests de la séance")
+
+// Valeurs du coach pour les tests de séance (voir get_resultats_tests).
+const valeursCoach = {
+  duree_prescrite_min: z.number().positive().nullable().describe('Durée prescrite en minutes (T1, sur le bloc ou la séance entière). Calculée depuis blocs_prescrits quand toutes les durées y sont').optional(),
+  nutrition_prevue_g_h: z.number().min(0).nullable().describe('Nutrition prévue en g de glucides par heure (T6)').optional(),
+  nutrition_respectee: z.boolean().nullable().describe('Saisie après la séance : nutrition prévue respectée').optional(),
+  nutrition_realisee_g_h: z.number().min(0).nullable().describe('Saisie après la séance si non respectée : g/h réellement pris').optional(),
+  phases_prescrites: z.array(rolePhase).nullable()
+    .describe("Phases de la séance dans l'ordre, une par étape de la séance programmée sur la montre. Calculées par l'API depuis blocs_prescrits quand chaque étape a un rôle : ne les donner que pour corriger ce calcul (ex : 3 phases ['echauffement', 'bloc', 'retour_calme'] si la sortie n'est pas programmée et que le bouton tour n'est pressé qu'entre les phases). Sans phases, les tests ne sont calculables que si l'activité n'est pas découpée.").optional(),
+  parametres_coach: z.record(z.string(), z.record(z.string(), z.number().nullable())).nullable()
+    .describe("Valeurs du coach par test, qui remplacent les valeurs par défaut pour cette séance. Clés acceptées : T1 delta_min_pct, delta_max_pct ; T2 et T8 fc_min, fc_max ; T3 limite_derive_pct_h ; T6 duree_min_application_min, tolerance_g_h. Ex : { \"T2\": { \"fc_max\": 160 } }").optional(),
+}
 
 // tools.ts est un client HTTP (fetch) vers l'API — toutes ses fonctions sont
 // async. `run` doit donc awaiter fn(), sinon JSON.stringify sérialise la
@@ -81,15 +101,16 @@ server.addTool({
     nom: z.string(),
     date: z.string().describe('YYYY-MM-DD'),
     contenu: z.string().describe('Description détaillée en texte libre (allures, séries…)').optional(),
-    type: seanceType.describe('Champ historique, conservé en lecture seule pour le passé — ne pilote plus le moteur de scoring, utiliser categorie'),
+    type: seanceType,
     etat: seanceEtat.optional(),
     commentaire_coach: z.string().describe('Commentaire du coach sur la séance').optional(),
-    condition_signalee: z.boolean().describe("Séance à exclure des calculs de scoring (blessure, malaise, contexte non représentatif...). Distinct du commentaire_coach.").optional(),
-    garmin_activity_id: z.string().describe("ID de l'activité Garmin liée (déclenchera le moteur de scoring une fois branché)").optional(),
-    categorie: seanceCategorie.describe('Catégorie utilisée par le moteur de scoring').optional(),
-    nature_effort: natureEffort.describe("Requis pour distinguer les deux répartitions Z4/Z5 (continu vs répétitions courtes) sur les séances cardio/competition").optional(),
-    blocs_prescrits: z.array(blocPrescrit).describe('Séance prescrite, agrégée par zone pour le calcul de conformité (2.2). Pilote aussi le volume prévu en km, calculé automatiquement (voir distance_prevue_km en lecture).').optional(),
+    condition_signalee: conditionSignalee.optional(),
+    garmin_activity_id: garminActivityId.optional(),
+    categorie: seanceCategorie.optional(),
+    nature_effort: natureEffort.optional(),
+    blocs_prescrits: z.array(blocPrescrit).describe('Structure de la séance ; en déduit phases_prescrites et duree_prescrite_min si non fournies').optional(),
     tags: z.array(z.string()).describe('Tags libres (ex: "trail", "reprise") — filtrables sur le graphe de volume cumulé').optional(),
+    ...valeursCoach,
   }),
   execute: async (args) => JSON.stringify(await run(() => createSeance(args)), null, 2),
 })
@@ -105,12 +126,13 @@ server.addTool({
     type: seanceType.optional(),
     etat: seanceEtat.optional(),
     commentaire_coach: z.string().describe('Commentaire du coach sur la séance').optional(),
-    condition_signalee: z.boolean().describe("Séance à exclure des calculs de scoring. Distinct du commentaire_coach.").optional(),
-    garmin_activity_id: z.string().describe("ID de l'activité Garmin liée (déclenchera le moteur de scoring une fois branché)").optional(),
+    condition_signalee: conditionSignalee.optional(),
+    garmin_activity_id: garminActivityId.optional(),
     categorie: seanceCategorie.optional(),
     nature_effort: natureEffort.optional(),
     blocs_prescrits: z.array(blocPrescrit).optional(),
     tags: z.array(z.string()).optional(),
+    ...valeursCoach,
   }),
   execute: async ({ id, ...data }) => JSON.stringify(await run(() => updateSeance(id, data)), null, 2),
 })
@@ -138,25 +160,6 @@ server.addTool({
 })
 
 server.addTool({
-  name: 'list_power_zones',
-  description: "Liste les zones de puissance (Z1-Z5) utilisées par le moteur de scoring pour segmenter les séances réalisées (lecture seule, maintenues manuellement, indépendantes du profil Garmin)",
-  execute: async () => JSON.stringify(await run(() => listPowerZones()), null, 2),
-})
-
-server.addTool({
-  name: 'get_seance_radar',
-  description: "Radar PAR SÉANCE : répartition de l'impact de cette séance entre les 7 axes, en proportions internes (normalisées par la somme des 7 valeurs de CETTE séance). Échelle différente du radar cumulé (get_radar_cumule) — ne jamais comparer les deux directement.",
-  parameters: z.object({ id: z.string() }),
-  execute: async (args) => JSON.stringify(await run(() => getSeanceRadar(args.id)), null, 2),
-})
-
-server.addTool({
-  name: 'get_radar_cumule',
-  description: "Radar CUMULÉ : état de forme global sur les 7 axes (moyenne mobile exponentielle mise à jour à chaque séance scorée). Sur sa propre échelle — ne jamais comparer directement aux proportions de get_seance_radar.",
-  execute: async () => JSON.stringify(await run(() => getRadarCumule()), null, 2),
-})
-
-server.addTool({
   name: 'list_tags',
   description: "Liste les tags distincts déjà utilisés sur des séances (lecture seule, pas de référentiel géré — tags libres).",
   execute: async () => JSON.stringify(await run(() => listTags()), null, 2),
@@ -164,11 +167,22 @@ server.addTool({
 
 server.addTool({
   name: 'get_volume',
-  description: "Volume cumulé en km depuis le début du plan, bucketé par semaine (lundi) : courbe prévue (distance_prevue_km, toutes séances) vs réalisée (distance_realisee_km, uniquement séances scorées). Filtrable par tag.",
+  description: "Volume réalisé cumulé en km depuis le début du plan, bucketé par semaine (lundi) : distance_realisee_km des séances liées à une activité Garmin. Filtrable par tag.",
   parameters: z.object({
     tag: z.string().describe('Filtre sur un tag précis (voir list_tags)').optional(),
   }),
   execute: async (args) => JSON.stringify(await run(() => getVolume(args.tag)), null, 2),
+})
+
+server.addTool({
+  name: 'get_resultats_tests',
+  description: "Résultats des tests de séance (calcul courant validé), pour une séance ou une période : par test, identifiant, nom, version, statut (evalue, non_evaluable avec raison, non_applicable), mesures (valeur, score, réussi ; « brut » et « ajuste » pour T3 et T4), annotation « représentatif » avec sa raison, paramètres utilisés et date de calcul ; plus les valeurs de contexte de la séance (durée, distance, FC et allure moyennes, dénivelé positif et négatif, température, dérive globale). Aucun score global ni décision : c'est au conseil de classe de juger. Sans filtre : toutes les séances calculées.",
+  parameters: z.object({
+    seance_id: z.string().describe('Id (UUID) de la séance').optional(),
+    from: z.string().describe('Date de début ISO (YYYY-MM-DD)').optional(),
+    to: z.string().describe('Date de fin ISO (YYYY-MM-DD)').optional(),
+  }),
+  execute: async (args) => JSON.stringify(await run(() => getResultatsTests(args)), null, 2),
 })
 
 // FastMCP always also mounts a fixed, separate legacy-SSE compatibility

@@ -9,8 +9,8 @@ import { Historique } from './pages/Historique'
 import { Stats } from './pages/Stats'
 import { VMAPage } from './pages/VMA'
 import { FCZonesPage } from './pages/FCZones'
-import { PowerZonesPage } from './pages/PowerZones'
 import { ParametresPage } from './pages/Parametres'
+import { ParametresTestsPage } from './pages/ParametresTests'
 
 export function App() {
   const [token, setToken] = useState(() => localStorage.getItem('auth_token'))
@@ -41,8 +41,8 @@ export function App() {
         <Route path="/stats" element={<Stats />} />
         <Route path="/vma" element={<VMAPage />} />
         <Route path="/fc-zones" element={<FCZonesPage />} />
-        <Route path="/power-zones" element={<PowerZonesPage />} />
         <Route path="/parametres" element={<ParametresPage />} />
+        <Route path="/parametres/tests" element={<ParametresTestsPage />} />
       </Routes>
       <BottomNav />
     </>

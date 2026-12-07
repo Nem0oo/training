@@ -62,3 +62,18 @@ test('seances_cette_semaine ne compte que la semaine en cours (lundi -> dimanche
   const stats = await getStats()
   assert.equal(stats.seances_cette_semaine, 2)
 })
+
+test('le volume cumulé ne porte que le réalisé, par semaine (lundi)', async () => {
+  db.prepare('DELETE FROM seances').run()
+  insert('2026-10-06') // mardi
+  insert('2026-10-08')
+  insert('2026-10-14')
+  const rows = db.prepare('SELECT id FROM seances ORDER BY date').all() as { id: string }[]
+  db.prepare('UPDATE seances SET distance_realisee_km = 10.04 WHERE id = ?').run(rows[0].id)
+  db.prepare('UPDATE seances SET distance_realisee_km = 5 WHERE id = ?').run(rows[2].id)
+  const res = await fetch(`${base}/api/stats/volume`, { headers: { 'X-Internal-Key': KEY }, signal: AbortSignal.timeout(5000) })
+  assert.deepEqual((await res.json()).data, [
+    { semaine: '2026-10-05', cumule_realise_km: 10 },
+    { semaine: '2026-10-12', cumule_realise_km: 15 },
+  ])
+})

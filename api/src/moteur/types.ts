@@ -1,0 +1,84 @@
+// Contrat d'un module de test de séance (section 5 de la spec, niveau 1 :
+// définition du test, dans le code). Un module est une fonction pure : il ne
+// lit ni la base ni le réseau, tout vient du contexte.
+import type { Signal, ParametresCommuns } from './signal.js'
+import type { ParametresDecrochage } from './derive.js'
+import type { Intervalle } from './fenetre.js'
+
+export type ModeScore = 'plage' | 'borne_haute' | 'borne_basse' | 'cible_delta' | 'booleen'
+
+export interface DefinitionParametre {
+  cle: string
+  libelle: string
+  unite: string
+  defaut: number | null // null : à fixer par séance (coach)
+  min?: number
+  max?: number
+  entier?: boolean
+  coach: boolean        // valeur écrite par le coach à la création de la séance
+}
+
+// Valeurs saisies sur la séance (coach et Guillaume) utiles aux calculs.
+export interface DonneesSeance {
+  duree_prescrite_min: number | null
+  nutrition_prevue_g_h: number | null
+  nutrition_respectee: boolean | null
+  nutrition_realisee_g_h: number | null
+}
+
+export interface ContexteTest {
+  signal: Signal
+  phase: Intervalle           // phase désignée par le rôle du test dans le gabarit
+  fcEntreeZ2: number | null   // borne basse de la zone Z2 (fc_zones), null si absente
+  communs: ParametresCommuns
+  decrochage: ParametresDecrochage
+  seance: DonneesSeance
+}
+
+export interface Mesure {
+  valeur: number | null
+  score: number | null
+  reussi: boolean | null // null : aucun critère de réussite fixé
+}
+
+export type Representatif = 'oui' | 'non' | 'peut_etre_non'
+
+export interface ResultatCalcul {
+  statut: 'evalue' | 'non_evaluable' | 'non_applicable'
+  raison?: string                 // pourquoi non évaluable ou non applicable
+  phase: Intervalle               // intervalle réellement utilisé
+  mesures: Record<string, Mesure> // « principal », ou « brut » et « ajuste »
+  representatif: Representatif
+  raison_representatif?: string
+  details: Record<string, unknown>
+}
+
+export type Parametres = Record<string, number | null>
+
+export interface ModuleTest {
+  id: string
+  nom: string
+  version: number
+  mode: ModeScore
+  parametres: DefinitionParametre[]
+  calculer(ctx: ContexteTest, params: Parametres): ResultatCalcul
+}
+
+export interface TestNonImplemente {
+  id: string
+  nom: string
+  nonImplemente: true
+}
+
+export const MESURE_VIDE: Mesure = { valeur: null, score: null, reussi: null }
+
+export function nonEvaluable(phase: Intervalle, raison: string, mesures: string[] = ['principal']): ResultatCalcul {
+  return {
+    statut: 'non_evaluable',
+    raison,
+    phase,
+    mesures: Object.fromEntries(mesures.map(m => [m, MESURE_VIDE])),
+    representatif: 'oui',
+    details: {},
+  }
+}

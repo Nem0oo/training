@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { Seance } from '../types'
 import { SeanceCard } from '../components/SeanceCard'
 
 const DAYS = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim']
 
-function getWeekDates(offset: number): Date[] {
-  const today = new Date()
-  const monday = new Date(today)
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7) + offset * 7)
+// Lundi de la semaine qui contient la date (heure locale, à minuit).
+function lundi(d: Date): Date {
+  const l = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+  l.setDate(l.getDate() - ((l.getDay() + 6) % 7))
+  return l
+}
+
+function getWeekDates(monday: Date): Date[] {
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(monday)
     d.setDate(monday.getDate() + i)
@@ -24,17 +28,30 @@ function toISO(d: Date) {
   return `${y}-${m}-${day}`
 }
 
+function depuisISO(s: string | null): Date | null {
+  const m = s && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null
+}
+
 export function Planning() {
-  const [weekOffset, setWeekOffset] = useState(0)
+  // Semaine affichée gardée dans l'adresse (?semaine=lundi) : le retour depuis
+  // une séance revient sur cette semaine. Remplace l'entrée d'historique, pour
+  // que « retour » ne repasse pas par chaque semaine parcourue.
+  const [params, setParams] = useSearchParams()
+  const monday = lundi(depuisISO(params.get('semaine')) ?? new Date())
+  const allerA = (d: Date) => setParams({ semaine: toISO(lundi(d)) }, { replace: true })
+  const decaler = (semaines: number) => { const d = new Date(monday); d.setDate(d.getDate() + semaines * 7); allerA(d) }
+  const weekOffset = Math.round((monday.getTime() - lundi(new Date()).getTime()) / (7 * 86400000))
+  const choixDate = useRef<HTMLInputElement>(null)
   const [seances, setSeances] = useState<Seance[]>([])
   const navigate = useNavigate()
-  const days = getWeekDates(weekOffset)
+  const days = getWeekDates(monday)
 
   useEffect(() => {
     api.seances.list({ from: toISO(days[0]), to: toISO(days[6]), limit: 100 })
       .then(setSeances)
       .catch(console.error)
-  }, [weekOffset])
+  }, [toISO(monday)])
 
   const byDate = (date: Date) =>
     seances.filter(s => s.date === toISO(date))
@@ -51,18 +68,35 @@ export function Planning() {
     <div className="min-h-screen bg-slate-950 pb-20">
       <header className="sticky top-0 bg-slate-900 border-b border-slate-700 px-4 py-3 z-10">
         <div className="flex items-center justify-between max-w-lg mx-auto">
-          <button onClick={() => setWeekOffset(w => w - 1)} className="p-2 text-slate-400 hover:text-white">
+          <button onClick={() => decaler(-1)} className="p-2 text-slate-400 hover:text-white" aria-label="Semaine précédente">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
           </button>
           <div className="text-center">
-            <p className="text-sm font-semibold text-slate-100">{label}</p>
-            <p className="text-xs text-slate-400">
-              {days[0].toLocaleDateString('fr', { day: '2-digit', month: 'short' })} – {days[6].toLocaleDateString('fr', { day: '2-digit', month: 'short' })}
-            </p>
+            {/* Appui sur le titre : choix d'une date (champ date invisible posé dessus), on affiche sa semaine. */}
+            <div className="relative">
+              <p className="text-sm font-semibold text-slate-100">{label}</p>
+              <p className="text-xs text-slate-400">
+                {days[0].toLocaleDateString('fr', { day: '2-digit', month: 'short' })} – {days[6].toLocaleDateString('fr', { day: '2-digit', month: 'short', year: weekOffset === 0 ? undefined : 'numeric' })} ▾
+              </p>
+              <input
+                ref={choixDate}
+                type="date"
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                value={toISO(monday)}
+                onClick={() => { try { choixDate.current?.showPicker() } catch { /* ouvert par le navigateur */ } }}
+                onChange={e => { const d = depuisISO(e.target.value); if (d) allerA(d) }}
+                aria-label="Aller à la semaine d'une date"
+              />
+            </div>
+            {weekOffset !== 0 && (
+              <button type="button" onClick={() => allerA(new Date())} className="text-xs text-orange-400 hover:text-orange-300">
+                Aujourd'hui
+              </button>
+            )}
           </div>
-          <button onClick={() => setWeekOffset(w => w + 1)} className="p-2 text-slate-400 hover:text-white">
+          <button onClick={() => decaler(1)} className="p-2 text-slate-400 hover:text-white" aria-label="Semaine suivante">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>

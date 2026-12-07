@@ -46,12 +46,6 @@ All endpoints (except `/api/health` and `/api/auth/login`) require an `Authoriza
 | `POST`   | `/api/fc-zones` | Create a heart-rate zone |
 | `PUT`    | `/api/fc-zones/:id` | Update a heart-rate zone |
 | `DELETE` | `/api/fc-zones/:id` | Delete a heart-rate zone |
-| `GET`    | `/api/power-zones` | List power zones (Z1-Z5, used by the scoring engine) |
-| `POST`   | `/api/power-zones` | Create a power zone |
-| `PUT`    | `/api/power-zones/:id` | Update a power zone |
-| `DELETE` | `/api/power-zones/:id` | Delete a power zone |
-| `GET`    | `/api/seances/:id/radar` | Per-session radar (3.1) — this session's 7-axis effect as internal proportions |
-| `GET`    | `/api/radar-cumule` | Cumulative radar (3.2) — athlete-level EMA state on its own scale, never mix with 3.1 |
 
 ## MCP tools
 
@@ -66,9 +60,6 @@ The MCP server (`coach-running`) exposes the following tools to an AI agent, aut
 | `delete_seance` | Delete a session |
 | `get_stats` | Training stats over N weeks |
 | `list_fc_zones` | List heart-rate zones (read-only) |
-| `list_power_zones` | List power zones Z1-Z5 used by the scoring engine (read-only) |
-| `get_seance_radar` | Per-session radar (3.1), internal proportions |
-| `get_radar_cumule` | Cumulative radar (3.2), EMA state — different scale than 3.1, never compare directly |
 
 ## Run locally
 
@@ -92,7 +83,7 @@ docker compose up
 | `JWT_SECRET` | Secret used to sign JWT tokens |
 | `MCP_API_KEY` | API key to authenticate calls to the MCP server |
 | `INTERNAL_API_KEY` | Shared secret for server-to-server calls: the MCP server proxies `create_seance`/`update_seance`/... to the API instead of writing to SQLite directly, so both channels run the exact same server code |
-| `GARMIN_API_KEY` | The `REST_API_KEY` of your [garmin-gateway](https://github.com/Nem0oo/garmin-gateway) instance (separate service, read-only REST API), sent as `Authorization: Bearer` by the scoring engine to fetch activity data. Not the gateway's MCP key |
+| `GARMIN_API_KEY` | The `REST_API_KEY` of your [garmin-gateway](https://github.com/Nem0oo/garmin-gateway) instance (separate service, read-only REST API), sent as `Authorization: Bearer` to fetch activity data. Not the gateway's MCP key |
 | `GARMIN_BASE_URL` | Base URL of your garmin-gateway instance, without a trailing slash or `/api/v1` (required, no default) |
 | `PROD_URL` | Production domain, used in `mcp.json` to configure the MCP client |
 
@@ -109,43 +100,23 @@ docker compose up
 - The MCP server supports both the legacy SSE transport (`GET /sse`) and the Streamable HTTP transport (`POST /sse`, used by Claude.ai among others).
 - `import_seances.py` bulk-imports a text training plan (`seances.txt`) into the database.
 
-## Scoring séances
+## Garmin activity link
 
-A fully deterministic (no ML) engine that scores a running session against what a Garmin activity actually recorded. Full spec lives in the "Course 2026-2027" project; this section documents what's implemented and its known modeling limits.
+Setting `garmin_activity_id` to a new non-empty value on `create_seance`/`update_seance` — via the UI or MCP, both run the exact same code (`api/src/routes/seances.ts`) — fetches that activity from [garmin-gateway](https://github.com/Nem0oo/garmin-gateway) (`GET {GARMIN_BASE_URL}/api/v1/activities/{id}/series`, Bearer `GARMIN_API_KEY`; client in `api/src/garmin/client.ts`: every series plus the laps) and stores its distance in `distance_realisee_km`, which feeds the cumulative volume (`GET /api/stats/volume`). There is no status field and no automatic retry: if the fetch fails (e.g. activity not synced yet on the Garmin side), the response carries a `scoring_error` message and the session write still succeeds — clear `garmin_activity_id` and set it again to retry. Clearing it also clears `distance_realisee_km`.
 
-### How it works
+`condition_signalee` is the "unfavourable environment" box (fatigue, wind, heat…): it only flags the session as possibly not representative.
 
-1. **Trigger**: setting `garmin_activity_id` to a non-empty value on `create_seance`/`update_seance` — via the UI or MCP, both run the exact same code (`api/src/routes/seances.ts`) — fetches that activity's time series from [garmin-gateway](https://github.com/Nem0oo/garmin-gateway) (`GET {GARMIN_BASE_URL}/api/v1/activities/{id}/series`, Bearer `GARMIN_API_KEY`; client in `api/src/garmin/client.ts`) and runs the pipeline below. Only `timestamps`, `power_w` and `temperature_c` are used; the other series the gateway returns are ignored. `condition_signalee: true` skips scoring entirely. There is no status field and no automatic retry: if the fetch fails (e.g. activity not synced yet on the Garmin side), the response carries a `scoring_error` message and the session write still succeeds — clear `garmin_activity_id` and set it again to retry.
-2. **Segmentation** (`api/src/scoring/segmentation.ts`): the realized activity is cut into continuous, time-ordered intervals by `power_w` zone (never `hr_bpm` — heart rate lags too much for sub-minute intervals). `power_w` is first smoothed with a centered rolling mean (`lissage_puissance_seconds`, 10s, config) so sensor noise around a zone boundary doesn't fragment the session. Each sample lasts until the next one. Any interval under `min_interval_seconds` (0s by default, config) is dropped.
-3. **Compliance** (`api/src/scoring/compliance.ts`): realized-vs-prescribed time per zone (✅/⚠️/❌ per zone, no single composite score), plus overall duration compliance. `power_w` is the only decisional signal; pace is informational only, never scored.
-4. **Effect model** (`api/src/scoring/effect.ts`): converts each segment into a budget (`hours × poids_intensite[zone]`) and splits it across 7 axes (`endurance_fondamentale`, `seuil_lactique`, `vo2max`, `vma`, `resistance_musculaire`, `economie_course`, `resilience_thermique`) using the repartition table in `config/scoring.json`. `resistance_musculaire` is a per-segment carve-out driven by cumulative continuous-effort duration *before* that segment in the session — same zone/duration segment produces a different effect depending on where it falls in the session. Scaled by an execution factor (from compliance) and capped by an anti-outlier guard against a moving average of comparable recent sessions.
-5. **Cumulative radar** (`api/src/scoring/ema.ts`): a daily 7-axis EMA (`constante_temps_ema_jours` = 42 days, same idea as CTL), recomputed on every read of `GET /api/radar-cumule` from all scored, non-flagged sessions in date order. Each day's load is the sum of that day's `effet_reel_brut` (0 on rest days, so the state decays). Starts at 0. Because it is recomputed from history, re-linking, deleting or flagging a session never double-counts or leaves a stale contribution. Clearing `garmin_activity_id` also clears the session's scoring outputs.
-6. **Two radars, two scales, never mixed**: `GET /api/seances/:id/radar` (3.1) is this session's own 7 values normalized as internal proportions (what did *this* session emphasize). `GET /api/radar-cumule` (3.2) is the raw EMA state (where is fitness *now*).
-
-### Config
-
-`config/scoring.json`, mounted read-only into the `api` container (`SCORING_CONFIG_PATH`). Everything in it is an explicitly arbitrary starting point per the spec, meant to be recalibrated — edit the file on the host and `docker compose restart api`, no rebuild needed. Power zone thresholds (Z1-Z5, in W) live in the `power_zones` table instead (same pattern as `fc_zones`), editable from Réglages → Zones de puissance.
-
-### Known, accepted limitations (not bugs)
-
-- **Order is lost.** Segmentation only tracks total time per zone, never structure, rep count, or recovery between reps. A 3×(20s hard + 40s easy) warm-up block and a single 3-minute steady effort in the same zone score identically if their total zone-time matches.
-- **`nature_effort` is session-wide, not per-block.** A short warm-up rep block on an otherwise continuous session is scored under the session's overall `nature_effort` even where it doesn't structurally match — marginal budget impact (~60s), damped further by the EMA.
-- **`resistance_musculaire` ramp is a provisional guess**, calibrated on one data point from an unusually intense effort (marathon run near threshold) — likely underestimates real accumulated fatigue for genuine easy-effort (EF) volume. Needs the athlete's own recalibration once more sessions have been scored.
-- **Table rows that don't sum to 100 were a spec bug, since fixed** — see `config/scoring.json`'s `repartition`; Z2's `endurance_fondamentale`/`resilience_thermique` are computed dynamically from temperature so they always sum to 100 by construction, every other row is a fixed 6-number split.
-- **Power zones are maintained by hand**, deliberately decoupled from the Garmin-side power/zone profile — they don't update automatically if a threshold changes.
-- **`categorie: 'autre'` has no defined scoring rule** — it produces an all-zero `effet_reel_brut` rather than skipping the calculation, so it's visibly "scored with nothing to show" rather than silently missing.
-- **Compliance status thresholds and the plafond reference window** (`conformite_statuts`, `plafond_fenetre_seances` in config) aren't specified in the source spec — implemented with explicit, documented, easily-tunable defaults.
+The former power-zone scoring engine (compliance, 7-axis effect, radars, power zones, planned volume) has been removed. On first start, the API copies the whole database next to it (`training.db.avant-moteur-tests-<date>.bak`) and then drops its tables and columns (`radar_cumule`, `power_zones`, `effet_reel_brut`, `conformite`, `distance_prevue_km`; `api/src/lib/migrations.ts`). No session is deleted.
 
 ### Tests
 
-`api/src/scoring/*.test.ts` — unit tests on synthetic data for segmentation (2.1), compliance (2.2), the effect model incl. the position-dependent `resistance_musculaire` carve-out and the anti-outlier cap (2.3), and the cumulative EMA (2.4). `api/src/scoring/gateway-contract.test.ts` runs segmentation on `api/src/scoring/fixtures/gateway-series.json`, a response shaped like garmin-gateway's REST contract. `api/src/garmin/client.test.ts` checks the gateway URL, Bearer header and error handling with a mocked `fetch`. `api/src/routes/seances.test.ts` — HTTP tests of the seances and radar-cumule routes against a temporary SQLite database.
+`api/src/garmin/client.test.ts` checks the gateway URL, Bearer header and error handling with a mocked `fetch`; `api/src/garmin/contract.test.ts` checks garmin-gateway's REST contract on `api/src/garmin/fixtures/gateway-series-real.json`, a copy of the gateway's `tests/fixtures/series_expected.json` (real FIT decoder output). `api/src/lib/migrations.test.ts` covers the removal of the former engine (backup first, no session lost). `api/src/routes/*.test.ts` — HTTP tests of the routes against a temporary SQLite database and a local fake gateway.
 
 Run with `npm test` in a `node:20-alpine` container (no local Node install needed; the anonymous `/app/node_modules` volume keeps the container's native `better-sqlite3` build off the host):
 
 ```bash
-docker run --rm -v "$PWD/api:/app" -v /app/node_modules -v "$PWD/config:/config:ro" \
-  -e SCORING_CONFIG_PATH=/config/scoring.json -w /app node:20-alpine \
-  sh -c "npm ci && npm test"
+docker run --rm -v "$PWD/api:/app" -v /app/node_modules -w /app node:20-alpine \
+  sh -c "npm ci && npx tsc --noEmit && npm test"
 ```
 
 `mcp/src/tools.test.ts` — checks the API paths the MCP tools actually call (ids are validated as UUIDs, so a `../` id can't reach another API route). Run the same way with `-v "$PWD/mcp:/app"` and `npm install --no-package-lock && npm test`.
