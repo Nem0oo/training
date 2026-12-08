@@ -13,23 +13,23 @@ const ROLES = Object.keys(LIBELLES_ROLE) as RolePhase[]
 const NIVEAU_MAX = 3
 const champ = 'bg-slate-700 border border-slate-600 rounded px-2 py-1.5 text-slate-100 text-sm focus:outline-none focus:border-orange-500'
 
-type Unite = 'min' | 'km' | 'allure' | 'bpm'
-const LECTURE: Record<Unite, (t: string) => number | undefined> = { min: lireDuree, km: lireDistance, allure: lireAllure, bpm: lireFc }
+type Unite = 'min' | 'km' | 'allure'
+const LECTURE: Record<Unite, (t: string) => number | undefined> = { min: lireDuree, km: lireDistance, allure: lireAllure }
 const ECRITURE: Record<Unite, (x: number) => string> = {
   min: x => saisieDuree(x),
   km: x => String(x).replace('.', ','),
   allure: x => `${Math.floor(x / 60)}:${String(Math.round(x % 60)).padStart(2, '0')}`,
-  bpm: x => String(x),
 }
 const AIDE: Record<Unite, [string, string]> = {
   min: ['durée', 'Minutes (15, 0,5), min:s (0:20) ou plage (75-90)'],
   km: ['km', 'Kilomètres (3, 1,5) ou plage (12-14)'],
   allure: ['allure', 'Allure en min:s par km (4:55). Fourchette : min = la plus rapide, max = la plus lente. Les étapes du bloc sans rôle propre en héritent'],
-  bpm: ['FC', 'FC visée en bpm, plage (165-175), à la place de la zone'],
 }
 
-// Saisie d'une durée, distance, allure ou FC, fixe (« 15 ») ou en plage (« 75-90 »).
-function ChampValeur({ valeur, onChange, unite, placeholder }: { valeur?: ValeurPrescrite; onChange: (v?: ValeurPrescrite) => void; unite: Unite; placeholder?: string }) {
+// Saisie d'une durée, distance ou allure, fixe (« 15 ») ou en plage (« 75-90 »).
+function ChampValeur({ valeur, onChange, unite, placeholder, desactive = false, erreur = false }: {
+  valeur?: ValeurPrescrite; onChange: (v?: ValeurPrescrite) => void; unite: Unite; placeholder?: string; desactive?: boolean; erreur?: boolean
+}) {
   const lire = (t: string) => lirePlage(t, LECTURE[unite])
   const ecrire = (v?: ValeurPrescrite) => {
     const un = ECRITURE[unite]
@@ -43,12 +43,64 @@ function ChampValeur({ valeur, onChange, unite, placeholder }: { valeur?: Valeur
   }, [JSON.stringify(valeur)]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input
-      className={`${champ} w-20`}
+      className={`${champ} w-20 disabled:opacity-40 ${erreur ? 'border-red-500' : ''}`}
       value={texte}
+      disabled={desactive}
       placeholder={placeholder ?? AIDE[unite][0]}
-      title={AIDE[unite][1]}
+      title={desactive ? 'Une étape vise une FC ou une allure, pas les deux' : AIDE[unite][1]}
       onChange={e => { setTexte(e.target.value); onChange(lire(e.target.value)) }}
     />
+  )
+}
+
+// Contrôle de la fourchette d'allure (mêmes règles que l'API) : les deux
+// bornes ou aucune, 150 à 900 s/km (2:30 à 15:00), min ≤ max.
+function controleAllure(min?: number, max?: number): string | null {
+  if (min == null && max == null) return null
+  if (min == null || max == null) return 'allure : saisir min et max'
+  if (min < 150 || max > 900) return 'allure : entre 2:30 et 15:00 /km'
+  if (min > max) return 'allure : min (la plus rapide) doit être ≤ max'
+  return null
+}
+
+// FC visée en bpm : deux champs, min (0 accepté : plafond seul) et max. La
+// plage n'est transmise qu'une fois complète et cohérente ; une saisie
+// incomplète reste dans les champs et est signalée par `onErreur`.
+function ChampsFc({ valeur, onChange, desactive, onErreur }: {
+  valeur?: [number, number]; onChange: (v?: [number, number]) => void; desactive: boolean; onErreur: (e: string | null) => void
+}) {
+  const [bas, setBas] = useState(valeur ? String(valeur[0]) : '')
+  const [haut, setHaut] = useState(valeur ? String(valeur[1]) : '')
+  const controle = (b: string, h: string): { plage?: [number, number]; erreur: string | null } => {
+    if (!b.trim() && !h.trim()) return { erreur: null }
+    const x = lireFc(b)
+    const y = lireFc(h)
+    if (x == null || y == null) return { erreur: 'FC : saisir min et max en bpm entiers' }
+    if (y <= 0 || y > 250) return { erreur: 'FC : max entre 1 et 250 bpm' }
+    if (x > y) return { erreur: 'FC : min doit être ≤ max' }
+    return { plage: [x, y], erreur: null }
+  }
+  // Même repérage par position que ChampValeur : resynchronise sur un autre bloc.
+  useEffect(() => {
+    if (JSON.stringify(controle(bas, haut).plage) !== JSON.stringify(valeur)) {
+      setBas(valeur ? String(valeur[0]) : '')
+      setHaut(valeur ? String(valeur[1]) : '')
+    }
+  }, [JSON.stringify(valeur)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { erreur } = controle(bas, haut)
+  useEffect(() => onErreur(erreur), [erreur]) // eslint-disable-line react-hooks/exhaustive-deps
+  const saisir = (b: string, h: string) => {
+    setBas(b)
+    setHaut(h)
+    onChange(controle(b, h).plage)
+  }
+  const classe = `${champ} w-20 disabled:opacity-40 ${erreur ? 'border-red-500' : ''}`
+  const aide = desactive ? 'Une étape vise une FC ou une allure, pas les deux' : 'FC visée en bpm (0 en min : plafond seul)'
+  return (
+    <>
+      <input className={classe} inputMode="numeric" disabled={desactive} title={aide} placeholder="FC min" value={bas} onChange={e => saisir(e.target.value, haut)} />
+      <input className={classe} inputMode="numeric" disabled={desactive} title={aide} placeholder="FC max" value={haut} onChange={e => saisir(bas, e.target.value)} />
+    </>
   )
 }
 
@@ -80,9 +132,12 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
 }) {
   const maj = (patch: Partial<BlocPrescrit>) => onChange({ ...bloc, ...patch })
   const vide = (v: string) => (v === '' ? undefined : v)
+  const [erreurFc, setErreurFc] = useState<string | null>(null)
   // Une étape vise une FC ou une allure, pas les deux.
   const aAllure = bloc.allure_min_s_km != null || bloc.allure_max_s_km != null
-  const aFc = bloc.zone_cible != null || bloc.fc_cible != null
+  const aFc = bloc.zone_cible != null || bloc.fc_cible != null || erreurFc != null
+  const erreurAllure = controleAllure(bloc.allure_min_s_km, bloc.allure_max_s_km)
+  const erreurs = [erreurFc, erreurAllure].filter(Boolean)
   return (
     <div className={`space-y-2 rounded-lg p-2 ${niveau === 0 ? 'bg-slate-800' : 'bg-slate-900/60 border-l-2 border-slate-600'}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -92,21 +147,26 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
         </select>
         {!bloc.etapes && <ChampValeur unite="min" valeur={bloc.duree_min} onChange={v => maj({ duree_min: v })} />}
         {!bloc.etapes && <ChampValeur unite="km" valeur={bloc.distance_km} onChange={v => maj({ distance_km: v })} />}
-        {!bloc.etapes && !aAllure && (
-          <select className={champ} value={bloc.zone_cible ?? ''} onChange={e => maj({ zone_cible: vide(e.target.value) as ZoneCible | undefined, fc_cible: undefined })}>
+        {/* Les champs restent à leur place : la cible non choisie est grisée. */}
+        {!bloc.etapes && (
+          <select
+            className={`${champ} disabled:opacity-40`}
+            disabled={aAllure}
+            title={aAllure ? 'Une étape vise une FC ou une allure : videz l\'allure pour choisir une zone' : 'Zone de FC visée'}
+            value={bloc.zone_cible ?? ''}
+            onChange={e => maj({ zone_cible: vide(e.target.value) as ZoneCible | undefined, fc_cible: undefined })}
+          >
             <option value="">zone</option>
             {ZONES.map(z => <option key={z} value={z}>{z}</option>)}
           </select>
         )}
-        {!bloc.etapes && !aAllure && !bloc.zone_cible && (
-          <ChampValeur unite="bpm" valeur={bloc.fc_cible} onChange={v => maj({ fc_cible: v == null ? undefined : typeof v === 'number' ? (v > 0 ? [v, v] : undefined) : v[1] > 0 ? v : undefined })} />
+        {!bloc.etapes && (
+          <ChampsFc valeur={bloc.fc_cible} desactive={aAllure || bloc.zone_cible != null} onErreur={setErreurFc} onChange={v => maj({ fc_cible: v })} />
         )}
-        {!aFc && (
-          <>
-            <ChampValeur unite="allure" placeholder="allure min" valeur={bloc.allure_min_s_km} onChange={v => maj({ allure_min_s_km: typeof v === 'number' ? v : undefined })} />
-            <ChampValeur unite="allure" placeholder="allure max" valeur={bloc.allure_max_s_km} onChange={v => maj({ allure_max_s_km: typeof v === 'number' ? v : undefined })} />
-          </>
-        )}
+        <ChampValeur unite="allure" placeholder="allure min" desactive={aFc} erreur={erreurAllure != null}
+          valeur={bloc.allure_min_s_km} onChange={v => maj({ allure_min_s_km: typeof v === 'number' ? v : undefined })} />
+        <ChampValeur unite="allure" placeholder="allure max" desactive={aFc} erreur={erreurAllure != null}
+          valeur={bloc.allure_max_s_km} onChange={v => maj({ allure_max_s_km: typeof v === 'number' ? v : undefined })} />
         <input
           className={`${champ} w-16`}
           inputMode="numeric"
@@ -124,6 +184,7 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
           </svg>
         </button>
       </div>
+      {erreurs.length > 0 && <p className="text-xs text-red-400 px-1">{erreurs.join(" ; ")}</p>}
       {!bloc.etapes && (
         <input className={`${champ} w-full`} value={bloc.libelle ?? ''} placeholder="libellé (ex : rapide)" onChange={e => maj({ libelle: vide(e.target.value) })} />
       )}
