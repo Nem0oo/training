@@ -6,10 +6,11 @@ import { normaliser, signalCommun, type ParametresCommuns, type Signal } from '.
 import { decouper, phasePourRole, type Decoupage, type RolePhase, type RoleTest } from './phases.js'
 import { gabarit, type TypeSeance } from './gabarits.js'
 import { moduleTest } from './registre.js'
-import { MESURE_VIDE, type ContexteTest, type Mesure, type Parametres, type Representatif } from './types.js'
+import { MESURE_VIDE, type ContexteTest, type Mesure, type Parametres, type Representatif, type ResultatCalcul } from './types.js'
 import type { Intervalle } from './fenetre.js'
 import type { ParametresDecrochage } from './derive.js'
-import type { Bloc } from './blocs.js'
+import { ciblesAllureParPhase, type Bloc } from './blocs.js'
+import { apparierBlocs } from './appariement.js'
 
 export interface SeanceAEvaluer {
   type: TypeSeance
@@ -34,6 +35,7 @@ export interface ResultatTest {
   test_id: string
   version: number
   role: RoleTest
+  phase_index: number | null // rang de la phase (T7 : 1 à N), null pour un résultat unique
   statut: 'evalue' | 'non_evaluable' | 'non_applicable'
   raison?: string
   phase: Intervalle
@@ -106,6 +108,34 @@ function denivele(alt: number[]): { plus: number; moins: number } {
   return { plus, moins }
 }
 
+// Un résultat par phase qui a une fourchette d'allure, rang 1 à N dans
+// l'ordre des phases. Un seul résultat sans rang si aucune phase n'en a
+// (non applicable) ou si les phases de l'activité ne correspondent pas aux
+// blocs prescrits (non évaluable).
+function parPhaseAllure(
+  blocs: Bloc[] | null, decoupage: Decoupage, duree: number,
+  commun: Omit<ResultatTest, 'statut' | 'raison' | 'phase' | 'mesures' | 'representatif' | 'raison_representatif' | 'details'>,
+  calculer: (phase: Intervalle, cible: [number, number]) => ResultatCalcul,
+): ResultatTest[] {
+  const cibles = ciblesAllureParPhase(blocs)
+  const seul = (statut: 'non_applicable' | 'non_evaluable', raison: string): ResultatTest[] => [{
+    ...commun, statut, raison, phase: { debut_s: 0, fin_s: duree },
+    mesures: { brut: MESURE_VIDE, ajuste: MESURE_VIDE }, representatif: 'oui', details: {},
+  }]
+  if (!cibles.some(c => c)) return seul('non_applicable', 'pas de fourchette d\'allure dans la séance')
+  if (!apparierBlocs(blocs, decoupage)) {
+    return seul('non_evaluable', decoupage.raison ?? 'phases de l\'activité différentes des blocs prescrits')
+  }
+  const res: ResultatTest[] = []
+  decoupage.phases.forEach((p, i) => {
+    const cible = cibles[i]
+    if (!cible) return
+    const phase = { debut_s: p.debut_s, fin_s: p.fin_s }
+    res.push({ ...commun, phase_index: res.length + 1, ...calculer(phase, cible) })
+  })
+  return res
+}
+
 export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, p: ParametresEvaluation): Evaluation {
   const signal = signalCommun(normaliser(activite), p.communs)
   const duree = signal.duree_s
@@ -122,7 +152,29 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
     if (!m) continue
     const params: Parametres = { ...p.tests[m.id], ...(seance.parametres_coach?.[m.id] ?? {}) }
     const copie = { communs: p.communs, test: params, decrochage, fc_entree_z2: p.fcEntreeZ2 }
-    const commun = { test_id: m.id, version: m.version, role: ligne.role, parametres: copie }
+    const commun = { test_id: m.id, version: m.version, role: ligne.role, parametres: copie, phase_index: null }
+    const contexte = (phase: Intervalle, cibleAllure: [number, number] | null = null): ContexteTest => ({
+      signal,
+      phase,
+      fcEntreeZ2: p.fcEntreeZ2,
+      communs: p.communs,
+      decrochage,
+      decoupage,
+      zonesFc: p.zonesFc,
+      cibleAllure,
+      seance: {
+        blocs_prescrits: seance.blocs_prescrits,
+        duree_prescrite_min: seance.duree_prescrite_min,
+        nutrition_prevue_g_h: seance.nutrition_prevue_g_h,
+        nutrition_respectee: seance.nutrition_respectee,
+        nutrition_realisee_g_h: seance.nutrition_realisee_g_h,
+      },
+    })
+    if (ligne.role === 'phases_allure') {
+      resultats.push(...parPhaseAllure(seance.blocs_prescrits, decoupage, duree, commun,
+        (phase, cible) => m.calculer(contexte(phase, cible), params)))
+      continue
+    }
     const ph = phasePourRole(decoupage, ligne.role, duree)
     if (!ph.intervalle) {
       resultats.push({
@@ -136,23 +188,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
       })
       continue
     }
-    const ctx: ContexteTest = {
-      signal,
-      phase: ph.intervalle,
-      fcEntreeZ2: p.fcEntreeZ2,
-      communs: p.communs,
-      decrochage,
-      decoupage,
-      zonesFc: p.zonesFc,
-      seance: {
-        blocs_prescrits: seance.blocs_prescrits,
-        duree_prescrite_min: seance.duree_prescrite_min,
-        nutrition_prevue_g_h: seance.nutrition_prevue_g_h,
-        nutrition_respectee: seance.nutrition_respectee,
-        nutrition_realisee_g_h: seance.nutrition_realisee_g_h,
-      },
-    }
-    resultats.push({ ...commun, ...m.calculer(ctx, params) })
+    resultats.push({ ...commun, ...m.calculer(contexte(ph.intervalle), params) })
   }
 
   const t3 = resultats.find(r => r.test_id === 'T3' && r.statut === 'evalue')

@@ -37,16 +37,16 @@ export function enregistrerCalcul(seanceId: string, activite: GarminActivity, va
   const id = uuidv4()
   const now = new Date().toISOString()
   const insererResultat = db.prepare(`
-    INSERT INTO resultats_tests (calcul_id, ordre, test_id, version, role, statut, raison, phase_debut_s, phase_fin_s,
+    INSERT INTO resultats_tests (calcul_id, ordre, test_id, version, role, phase_index, statut, raison, phase_debut_s, phase_fin_s,
       mesures, representatif, raison_representatif, parametres, details)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   db.transaction(() => {
     db.prepare(`INSERT INTO calculs (id, seance_id, garmin_activity_id, calcule_le, valide_le, parametres_communs, decoupage, contexte, detail)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(id, seanceId, activite.activity_id ?? s.garmin_activity_id, now, valider ? now : null,
         JSON.stringify(params.communs), JSON.stringify(ev.decoupage), JSON.stringify(ev.contexte), JSON.stringify(ev.detail))
     ev.resultats.forEach((r, i) => insererResultat.run(
-      id, i, r.test_id, r.version, r.role, r.statut, r.raison ?? null, r.phase.debut_s, r.phase.fin_s,
+      id, i, r.test_id, r.version, r.role, r.phase_index, r.statut, r.raison ?? null, r.phase.debut_s, r.phase.fin_s,
       JSON.stringify(r.mesures), r.representatif, r.raison_representatif ?? null, JSON.stringify(r.parametres), JSON.stringify(r.details),
     ))
   })()
@@ -61,6 +61,7 @@ function lireCalcul(c: Ligne, avecDetail: boolean) {
     nom: NOMS.get(r.test_id as string) ?? r.test_id,
     version: r.version,
     role: r.role,
+    phase_index: r.phase_index ?? null,
     statut: r.statut,
     raison: r.raison,
     phase: { debut_s: r.phase_debut_s, fin_s: r.phase_fin_s },

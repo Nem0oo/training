@@ -12,6 +12,8 @@ export interface LigneGabarit {
 }
 
 const T1: LigneGabarit = { test: 'T1', role: 'bloc_ou_entiere' }
+// T7 juge chaque phase qui a une fourchette d'allure, quel que soit le type.
+const T7: LigneGabarit = { test: 'T7', role: 'phases_allure' }
 
 export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
   endurance: [
@@ -20,12 +22,13 @@ export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
     { test: 'T3', role: 'partie_ef' },
     { test: 'T4', role: 'partie_ef' },
     { test: 'T6', role: 'entiere' },
+    T7,
   ],
-  fractionne: [T1, { test: 'T2', role: 'entiere' }],
-  cotes: [T1],
-  recuperation: [T1],
-  competition: [T1, { test: 'T6', role: 'entiere' }],
-  autre: [T1],
+  fractionne: [T1, { test: 'T2', role: 'entiere' }, T7],
+  cotes: [T1, T7],
+  recuperation: [T1, T7],
+  competition: [T1, { test: 'T6', role: 'entiere' }, T7],
+  autre: [T1, T7],
 }
 
 export const TAG_SANS_TEST = 'reprise'

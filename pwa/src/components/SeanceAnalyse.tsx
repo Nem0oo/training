@@ -21,6 +21,8 @@ const LIBELLES_PHASE: Record<string, string> = {
 const nb = (v: number | null | undefined, d = 1) =>
   v == null ? '—' : v.toLocaleString('fr', { maximumFractionDigits: d, minimumFractionDigits: 0 })
 const signe = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nb(Math.abs(v), d)}`)
+// Allure en s/km affichée « 4:47 ».
+const allureMinKm = (s: number) => { const r = Math.round(s); return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}` }
 const allure = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 const duree = (s: number) => {
   const m = Math.round(s / 60)
@@ -228,6 +230,19 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
       reussi: m[v]?.reussi ?? null,
     }))
     case 'T6': return [{ texte: `${signe(p.valeur, 0)} g/h par rapport au prévu`, reussi: p.reussi }]
+    case 'T7': {
+      // Une ligne par version ; mode « part du temps » ou « allure moyenne ».
+      const d = r.details as { mode?: string; raison_ajuste?: string; allure_moyenne_s_km?: Record<string, number | null>; ecart_s_km?: Record<string, number | null> }
+      return (['brut', 'ajuste'] as const).map(v => {
+        const x = m[v]
+        const label = v === 'brut' ? 'Brute' : 'Ajustée'
+        if (!x || x.valeur == null) return { label, texte: v === 'ajuste' && d.raison_ajuste ? d.raison_ajuste : '—', reussi: null }
+        if (d.mode === 'part_du_temps') return { label, texte: `${nb(x.valeur, 0)} % dans la cible`, reussi: x.reussi }
+        const e = d.ecart_s_km?.[v] ?? x.score
+        const ecartTxt = !e ? 'dans la cible' : `${e > 0 ? '+' : '−'}${Math.round(Math.abs(e))} s/km (${e > 0 ? 'trop lent' : 'trop rapide'})`
+        return { label, texte: `${allureMinKm(d.allure_moyenne_s_km?.[v] ?? x.valeur)} /km ${ecartTxt}`, reussi: x.reussi }
+      })
+    }
     default: return Object.entries(m).map(([k, x]) => ({ label: k === 'principal' ? undefined : k, texte: `${nb(x.valeur)} (score ${nb(x.score)})`, reussi: x.reussi }))
   }
 }
@@ -236,7 +251,7 @@ function LigneTest({ r }: { r: ResultatTest }) {
   return (
     <div className="px-4 py-3 space-y-1">
       <div className="text-sm text-slate-100">
-        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}
+        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}{r.phase_index != null && `, bloc ${r.phase_index}`}
       </div>
       {r.statut === 'evalue' ? (
         valeurs(r).map((v, i) => (
@@ -332,7 +347,7 @@ export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string
           <div className="bg-slate-800 rounded-xl overflow-hidden divide-y divide-slate-700/50">
             {calcul.resultats.length === 0
               ? <p className="px-4 py-3 text-sm text-slate-500">Aucun test pour ce type de séance.</p>
-              : calcul.resultats.map(r => <LigneTest key={r.test_id} r={r} />)}
+              : calcul.resultats.map(r => <LigneTest key={`${r.test_id}-${r.phase_index ?? 0}`} r={r} />)}
           </div>
         </>
       )}

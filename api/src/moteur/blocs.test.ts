@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
+import { ciblesAllureParPhase, deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
 
 // Échauffement 15' EF puis 3 × (20" rapide, 40" lent), bloc 20' Z3, retour au calme 10'.
 const SEANCE: Bloc[] = [
@@ -108,22 +108,58 @@ test('étapes déroulées : bloc de premier niveau, rôle hérité, prescription
   ])
 })
 
-test('validation : cible FC en zone ou en plage de bpm, allure cible en s/km', () => {
+test('validation : cible FC en zone ou en plage de bpm', () => {
   assert.equal(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [165, 175] }]), null)
-  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_cible_s_km: 290 }]), null)
-  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_cible_s_km: [285, 295] }]), null)
   assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [175, 165] }])!, /fc_cible/)
   assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: 170 }])!, /fc_cible/)
+  assert.equal(validerBlocs([{ role: 'ef', duree_min: 80, fc_cible: [0, 163] }]), null)
+  assert.match(validerBlocs([{ role: 'ef', duree_min: 80, fc_cible: [0, 0] }])!, /fc_cible/)
+  assert.match(validerBlocs([{ role: 'ef', duree_min: 80, fc_cible: [-5, 163] }])!, /fc_cible/)
   assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [165, 175], zone_cible: 'Z3' }])!, /zone_cible ou fc_cible/)
-  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, allure_cible_s_km: [295, 285] }])!, /allure_cible_s_km/)
 })
 
-test('étapes déroulées : cibles FC et allure de chaque étape', () => {
+test('validation : fourchette d\'allure 150–900 s/km, les deux bornes ou aucune', () => {
+  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_min_s_km: 295, allure_max_s_km: 305 }]), null)
+  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_min_s_km: 300, allure_max_s_km: 300 }]), null)
+  for (const b of [
+    { allure_min_s_km: 295 },
+    { allure_max_s_km: 305 },
+    { allure_min_s_km: 305, allure_max_s_km: 295 },
+    { allure_min_s_km: 140, allure_max_s_km: 305 },
+    { allure_min_s_km: 295, allure_max_s_km: 901 },
+    { allure_min_s_km: '4:55', allure_max_s_km: 305 },
+  ]) assert.match(validerBlocs([{ role: 'bloc', distance_km: 3, ...b }]) ?? 'accepté', /allure_min_s_km/, JSON.stringify(b))
+})
+
+test('validation : une étape vise une FC ou une allure, pas les deux (cible héritée comprise)', () => {
+  const allure = { allure_min_s_km: 295, allure_max_s_km: 305 }
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, zone_cible: 'Z3', ...allure }])!, /FC ou une allure/)
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [165, 175], ...allure }])!, /FC ou une allure/)
+  assert.match(validerBlocs([{ role: 'bloc', ...allure, etapes: [{ duree_min: 1, zone_cible: 'Z4' }] }])!, /FC ou une allure/)
+  // Une étape qui a son propre rôle n'hérite pas de l'allure : elle peut viser une FC.
+  assert.equal(validerBlocs([{ role: 'bloc', ...allure, etapes: [{ duree_min: 1 }, { role: 'recuperation', duree_min: 1, zone_cible: 'Z1' }] }]), null)
+})
+
+test('étapes déroulées : cibles FC et allure, allure héritée sauf par une étape qui a son propre rôle', () => {
   assert.deepEqual(deroulerEtapes([
     { role: 'ef', duree_min: 40, zone_cible: 'Z2' },
-    { role: 'bloc', distance_km: 3, fc_cible: [165, 175], allure_cible_s_km: 290 },
+    { role: 'bloc', distance_km: 3, fc_cible: [165, 175] },
+    { role: 'bloc', repetitions: 2, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation', duree_min: 0.5 }] },
   ]), [
     { bloc: 0, role: 'ef', duree_min: [40, 40], zone_cible: 'Z2' },
-    { bloc: 1, role: 'bloc', distance_km: [3, 3], fc_cible: [165, 175], allure_cible_s_km: [290, 290] },
+    { bloc: 1, role: 'bloc', distance_km: [3, 3], fc_cible: [165, 175] },
+    { bloc: 2, role: 'bloc', duree_min: [0.5, 0.5], allure_s_km: [280, 290] },
+    { bloc: 2, role: 'recuperation', duree_min: [0.5, 0.5] },
+    { bloc: 2, role: 'bloc', duree_min: [0.5, 0.5], allure_s_km: [280, 290] },
+    { bloc: 2, role: 'recuperation', duree_min: [0.5, 0.5] },
   ])
+})
+
+test('cible d\'allure de chaque phase, dans l\'ordre des phases', () => {
+  const blocs: Bloc[] = [
+    { role: 'echauffement', duree_min: 10 },
+    { role: 'bloc', repetitions: 2, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation', duree_min: 0.5 }] },
+  ]
+  assert.deepEqual(ciblesAllureParPhase(blocs), [null, [280, 290], null, [280, 290], null])
+  assert.deepEqual(ciblesAllureParPhase(null), [])
 })

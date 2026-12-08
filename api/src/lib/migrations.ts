@@ -42,6 +42,7 @@ const TABLES_AJOUTEES = `
     test_id TEXT NOT NULL,
     version INTEGER NOT NULL,
     role TEXT NOT NULL,
+    phase_index INTEGER,
     statut TEXT NOT NULL,
     raison TEXT,
     phase_debut_s REAL NOT NULL,
@@ -67,13 +68,17 @@ export function migrerVersMoteurTests(db: Database.Database, cheminSauvegarde: s
   const colonnesARetirer = COLONNES_RETIREES.filter(c => colonnes.has(c))
   const colonnesAAjouter = COLONNES_AJOUTEES.filter(([c]) => !colonnes.has(c))
   const tablesAAjouter = !tables.has('calculs') || !tables.has('resultats_tests')
-  if (!tablesARetirer.length && !colonnesARetirer.length && !colonnesAAjouter.length && !tablesAAjouter) return false
+  // Rang de la phase d'un résultat (un résultat par phase, T7) ; null pour les autres.
+  const sansPhaseIndex = tables.has('resultats_tests')
+    && !(db.prepare('PRAGMA table_info(resultats_tests)').all() as { name: string }[]).some(c => c.name === 'phase_index')
+  if (!tablesARetirer.length && !colonnesARetirer.length && !colonnesAAjouter.length && !tablesAAjouter && !sansPhaseIndex) return false
 
   db.prepare('VACUUM INTO ?').run(cheminSauvegarde)
   db.transaction(() => {
     for (const t of tablesARetirer) db.exec(`DROP TABLE ${t}`)
     for (const c of colonnesARetirer) db.exec(`ALTER TABLE seances DROP COLUMN ${c}`)
     for (const [c, type] of colonnesAAjouter) db.exec(`ALTER TABLE seances ADD COLUMN ${c} ${type}`)
+    if (sansPhaseIndex) db.exec('ALTER TABLE resultats_tests ADD COLUMN phase_index INTEGER')
     db.exec(TABLES_AJOUTEES)
   })()
   return true

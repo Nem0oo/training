@@ -85,3 +85,33 @@ test('base sans ancien moteur mais sans les nouvelles colonnes : sauvegarde puis
   assert.equal(existsSync(join(dir, 'a.db')), true)
   assert.ok(colonnes(db).includes('parametres_coach'))
 })
+
+test('ajoute phase_index aux résultats existants sans les perdre, après sauvegarde', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'migr-'))
+  const db = ancienneBase(dir)
+  migrerVersMoteurTests(db, join(dir, 'a.db'))
+  // Table des résultats telle que créée avant phase_index.
+  db.exec(`
+    DROP TABLE resultats_tests;
+    CREATE TABLE resultats_tests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, calcul_id TEXT NOT NULL, ordre INTEGER NOT NULL, test_id TEXT NOT NULL,
+      version INTEGER NOT NULL, role TEXT NOT NULL, statut TEXT NOT NULL, raison TEXT, phase_debut_s REAL NOT NULL,
+      phase_fin_s REAL NOT NULL, mesures TEXT NOT NULL, representatif TEXT NOT NULL, raison_representatif TEXT,
+      parametres TEXT NOT NULL, details TEXT NOT NULL
+    );
+    INSERT INTO resultats_tests (calcul_id, ordre, test_id, version, role, statut, phase_debut_s, phase_fin_s, mesures, representatif, parametres, details)
+    VALUES ('c1', 0, 'T1', 2, 'bloc_ou_entiere', 'evalue', 0, 60, '{}', 'oui', '{}', '{}');
+  `)
+  assert.equal(migrerVersMoteurTests(db, join(dir, 'b.db')), true)
+  assert.equal(existsSync(join(dir, 'b.db')), true)
+  assert.deepEqual(db.prepare('SELECT test_id, phase_index FROM resultats_tests').all(), [{ test_id: 'T1', phase_index: null }])
+  assert.equal(migrerVersMoteurTests(db, join(dir, 'c.db')), false)
+})
+
+test('nouvelle base : phase_index présent dans la table des résultats', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'migr-'))
+  const db = ancienneBase(dir)
+  migrerVersMoteurTests(db, join(dir, 'a.db'))
+  const cols = (db.prepare('PRAGMA table_info(resultats_tests)').all() as { name: string }[]).map(c => c.name)
+  assert.ok(cols.includes('phase_index'))
+})

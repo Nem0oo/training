@@ -38,6 +38,7 @@ export interface ContexteTest {
   seance: DonneesSeance
   decoupage: Decoupage | null // phases de l'activité (T1 et T2 bloc par bloc)
   zonesFc: Record<string, [number, number]> // « Z1 » à « Z5 » → [fc_min, fc_max] (fc_zones), zones présentes seulement
+  cibleAllure: [number, number] | null // T7 : fourchette [la plus rapide, la plus lente] en s/km de la phase
 }
 
 export interface Mesure {

@@ -53,9 +53,10 @@ const res = (r: ReturnType<typeof evaluer>, id: string) => r.resultats.find(x =>
 
 test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () => {
   const r = evaluer()
+  assert.deepEqual(r.resultats.map(x => x.phase_index), [null, null, null, null, null, null])
   assert.deepEqual(r.resultats.map(x => [x.test_id, x.role, x.statut]), [
     ['T1', 'bloc_ou_entiere', 'evalue'], ['T2', 'entiere', 'evalue'], ['T3', 'partie_ef', 'evalue'],
-    ['T4', 'partie_ef', 'evalue'], ['T6', 'entiere', 'evalue'],
+    ['T4', 'partie_ef', 'evalue'], ['T6', 'entiere', 'evalue'], ['T7', 'phases_allure', 'non_applicable'],
   ])
   assert.equal(r.decoupage.conforme, true)
   assert.ok(Math.abs(res(r, 'T1').mesures.principal.valeur! - 100) < 1e-9)
@@ -101,6 +102,73 @@ test('pas de bloc dans la séance : T1 sur la séance entière', () => {
   const r = evaluerSeance(a, { ...base, phases_prescrites: ['ef'], duree_prescrite_min: 60 },
     { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
   assert.ok(Math.abs(res(r, 'T1').mesures.principal.valeur! - 100) < 1e-9)
+})
+
+// Fractionné 30/30 programmé : échauffement 10', 6 × (30" bloc à 4'40–4'50, 30"
+// récupération), retour au calme 5'. Un point par seconde, un tour par étape.
+function trenteTrente(): GarminActivity {
+  const bornes = [0, 600]
+  for (let k = 0; k < 6; k++) bornes.push(bornes[bornes.length - 1] + 30, bornes[bornes.length - 1] + 60)
+  bornes.push(bornes[bornes.length - 1] + 300)
+  const n = bornes[bornes.length - 1]
+  const iso = (s: number) => new Date(T0 + s * 1000).toISOString()
+  const enBloc = (s: number) => s >= 600 && s < 960 && (s - 600) % 60 < 30
+  return {
+    activity_id: '43',
+    summary: { duration_seconds: n, start_time: iso(0), end_time: iso(n), total_distance_km: 4 },
+    series: {
+      timestamps: Array.from({ length: n }, (_, i) => iso(i)),
+      hr_bpm: Array.from({ length: n }, () => 160),
+      speed_kmh: Array.from({ length: n }, (_, i) => (enBloc(i) ? 3600 / 285 : 9)),
+      distance_km: null,
+      altitude_m: Array.from({ length: n }, () => 100),
+      cadence: null,
+      power_w: null,
+      temperature_c: Array.from({ length: n }, () => 18),
+    },
+    laps: bornes.slice(0, -1).map((d, i) => ({
+      start_time: iso(d), duration_s: bornes[i + 1] - d, trigger: 'time', intensity: 'active',
+      wkt_step_index: i === 0 ? 0 : i === bornes.length - 2 ? 3 : i % 2 === 1 ? 1 : 2,
+    })),
+  }
+}
+
+test('fractionné 30/30 : un résultat T7 par répétition, rangs 1 à 6, sans récupération', () => {
+  const blocs = [
+    { role: 'echauffement' as const, duree_min: 10 },
+    { role: 'bloc' as const, repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
+    { role: 'retour_calme' as const, duree_min: 5 },
+  ]
+  const roles = ['echauffement', ...Array.from({ length: 6 }, () => ['bloc', 'recuperation']).flat(), 'retour_calme'] as SeanceAEvaluer['phases_prescrites']
+  const r = evaluerSeance(trenteTrente(), { ...base, type: 'fractionne', blocs_prescrits: blocs, phases_prescrites: roles, duree_prescrite_min: null },
+    { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  assert.equal(r.decoupage.conforme, true)
+  const t7 = r.resultats.filter(x => x.test_id === 'T7')
+  assert.deepEqual(t7.map(x => x.phase_index), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(t7.map(x => x.phase), Array.from({ length: 6 }, (_, k) => ({ debut_s: 600 + 60 * k, fin_s: 630 + 60 * k })))
+  for (const x of t7) {
+    assert.equal(x.statut, 'evalue')
+    assert.equal(x.role, 'phases_allure')
+    assert.equal(x.mesures.brut.reussi, true)
+    assert.ok(Math.abs(x.mesures.brut.valeur! - 285) < 1, String(x.mesures.brut.valeur))
+  }
+  assert.ok(r.resultats.filter(x => x.test_id !== 'T7').every(x => x.phase_index === null))
+})
+
+test('T7 : phases différentes des blocs prescrits → un seul résultat non évaluable', () => {
+  const r = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50 }, { role: 'bloc', duree_min: 10, allure_min_s_km: 250, allure_max_s_km: 260 }], phases_prescrites: null })
+  const t7 = r.resultats.filter(x => x.test_id === 'T7')
+  assert.equal(t7.length, 1)
+  assert.equal(t7[0].statut, 'non_evaluable')
+  assert.equal(t7[0].phase_index, null)
+})
+
+test('T7 : bloc à allure dans une séance d\'endurance', () => {
+  const r = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, allure_min_s_km: 250, allure_max_s_km: 260 }] })
+  const t7 = r.resultats.filter(x => x.test_id === 'T7')
+  assert.deepEqual(t7.map(x => [x.phase_index, x.statut, x.phase.debut_s]), [[1, 'evalue', 3000]])
+  // 14 km/h ≈ 257 s/km : dans la fourchette.
+  assert.ok(t7[0].mesures.brut.valeur! > 95, String(t7[0].mesures.brut.valeur))
 })
 
 test('détail compact : séries alignées d’environ 500 points, sans NaN', () => {

@@ -105,7 +105,8 @@ test('lier une activité calcule les tests du gabarit, même avec environnement 
   assert.equal(json.data.en_attente, null)
   assert.equal(c.garmin_activity_id, '9001')
   assert.ok(c.calcule_le)
-  assert.deepEqual(c.resultats.map((r: { test_id: string }) => r.test_id), ['T1', 'T2', 'T3', 'T4', 'T6'])
+  assert.deepEqual(c.resultats.map((r: { test_id: string }) => r.test_id), ['T1', 'T2', 'T3', 'T4', 'T6', 'T7'])
+  assert.ok(c.resultats.every((r: { phase_index: number | null }) => r.phase_index === null))
   const t1 = c.resultats[0]
   assert.equal(t1.nom, 'Durée')
   assert.equal(t1.statut, 'evalue')
@@ -208,4 +209,14 @@ test('délier puis relier une autre activité : le calcul courant suit l’activ
   assert.equal((await call('GET', `/api/seances/${id}/resultats`)).json.data.courant, null)
   await call('PUT', `/api/seances/${id}`, { garmin_activity_id: '9002' })
   assert.equal((await call('GET', `/api/seances/${id}/resultats`)).json.data.courant.garmin_activity_id, '9002')
+})
+
+test('blocs prescrits : la fourchette d\'allure est acceptée, renvoyée et validée', async () => {
+  const blocs = [{ role: 'bloc', repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation', duree_min: 0.5 }] }]
+  const { status, json } = await call('POST', '/api/seances', { nom: '30/30', date: '2026-11-03', type: 'fractionne', blocs_prescrits: blocs })
+  assert.equal(status, 201)
+  assert.deepEqual(json.data.blocs_prescrits, blocs)
+  const put = await call('PUT', `/api/seances/${json.data.id}`, { blocs_prescrits: [{ role: 'bloc', duree_min: 3, allure_min_s_km: 290 }] })
+  assert.equal(put.status, 400)
+  assert.match(put.json.error, /allure_min_s_km/)
 })

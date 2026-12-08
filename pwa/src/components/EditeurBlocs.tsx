@@ -3,9 +3,10 @@ import type { BlocPrescrit, RolePhase, ValeurPrescrite, ZoneCible } from '../typ
 import { LIBELLES_ROLE, lireAllure, lireDistance, lireDuree, lireFc, lirePlage } from '../lib/blocs'
 
 // Éditeur des blocs prescrits : chaque bloc est une étape (durée et/ou distance,
-// fixes ou en plage, cible FC en zone ou en bpm, allure cible) ou un groupe
-// d'étapes, répété ou non. Les étapes d'un groupe reprennent le rôle du bloc
-// sauf si on leur en donne un. Trois niveaux d'étapes au plus (limite de l'API).
+// fixes ou en plage ; cible FC en zone ou en bpm, ou fourchette d'allure) ou un
+// groupe d'étapes, répété ou non. Les étapes d'un groupe reprennent le rôle du
+// bloc sauf si on leur en donne un, et sa fourchette d'allure si elles n'ont
+// pas de rôle propre. Trois niveaux d'étapes au plus (limite de l'API).
 
 const ZONES: ZoneCible[] = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
 const ROLES = Object.keys(LIBELLES_ROLE) as RolePhase[]
@@ -23,12 +24,12 @@ const ECRITURE: Record<Unite, (x: number) => string> = {
 const AIDE: Record<Unite, [string, string]> = {
   min: ['durée', 'Minutes (15, 0,5), min:s (0:20) ou plage (75-90)'],
   km: ['km', 'Kilomètres (3, 1,5) ou plage (12-14)'],
-  allure: ['allure', 'Allure visée en min:s par km (4:50) ou plage (4:45-4:55)'],
+  allure: ['allure', 'Allure en min:s par km (4:55). Fourchette : min = la plus rapide, max = la plus lente. Les étapes du bloc sans rôle propre en héritent'],
   bpm: ['FC', 'FC visée en bpm, plage (165-175), à la place de la zone'],
 }
 
 // Saisie d'une durée, distance, allure ou FC, fixe (« 15 ») ou en plage (« 75-90 »).
-function ChampValeur({ valeur, onChange, unite }: { valeur?: ValeurPrescrite; onChange: (v?: ValeurPrescrite) => void; unite: Unite }) {
+function ChampValeur({ valeur, onChange, unite, placeholder }: { valeur?: ValeurPrescrite; onChange: (v?: ValeurPrescrite) => void; unite: Unite; placeholder?: string }) {
   const lire = (t: string) => lirePlage(t, LECTURE[unite])
   const ecrire = (v?: ValeurPrescrite) => {
     const un = ECRITURE[unite]
@@ -44,7 +45,7 @@ function ChampValeur({ valeur, onChange, unite }: { valeur?: ValeurPrescrite; on
     <input
       className={`${champ} w-20`}
       value={texte}
-      placeholder={AIDE[unite][0]}
+      placeholder={placeholder ?? AIDE[unite][0]}
       title={AIDE[unite][1]}
       onChange={e => { setTexte(e.target.value); onChange(lire(e.target.value)) }}
     />
@@ -79,6 +80,9 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
 }) {
   const maj = (patch: Partial<BlocPrescrit>) => onChange({ ...bloc, ...patch })
   const vide = (v: string) => (v === '' ? undefined : v)
+  // Une étape vise une FC ou une allure, pas les deux.
+  const aAllure = bloc.allure_min_s_km != null || bloc.allure_max_s_km != null
+  const aFc = bloc.zone_cible != null || bloc.fc_cible != null
   return (
     <div className={`space-y-2 rounded-lg p-2 ${niveau === 0 ? 'bg-slate-800' : 'bg-slate-900/60 border-l-2 border-slate-600'}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -88,16 +92,21 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
         </select>
         {!bloc.etapes && <ChampValeur unite="min" valeur={bloc.duree_min} onChange={v => maj({ duree_min: v })} />}
         {!bloc.etapes && <ChampValeur unite="km" valeur={bloc.distance_km} onChange={v => maj({ distance_km: v })} />}
-        {!bloc.etapes && (
+        {!bloc.etapes && !aAllure && (
           <select className={champ} value={bloc.zone_cible ?? ''} onChange={e => maj({ zone_cible: vide(e.target.value) as ZoneCible | undefined, fc_cible: undefined })}>
             <option value="">zone</option>
             {ZONES.map(z => <option key={z} value={z}>{z}</option>)}
           </select>
         )}
-        {!bloc.etapes && !bloc.zone_cible && (
-          <ChampValeur unite="bpm" valeur={bloc.fc_cible} onChange={v => maj({ fc_cible: v == null ? undefined : typeof v === 'number' ? [v, v] : v })} />
+        {!bloc.etapes && !aAllure && !bloc.zone_cible && (
+          <ChampValeur unite="bpm" valeur={bloc.fc_cible} onChange={v => maj({ fc_cible: v == null ? undefined : typeof v === 'number' ? (v > 0 ? [v, v] : undefined) : v[1] > 0 ? v : undefined })} />
         )}
-        {!bloc.etapes && <ChampValeur unite="allure" valeur={bloc.allure_cible_s_km} onChange={v => maj({ allure_cible_s_km: v })} />}
+        {!aFc && (
+          <>
+            <ChampValeur unite="allure" placeholder="allure min" valeur={bloc.allure_min_s_km} onChange={v => maj({ allure_min_s_km: typeof v === 'number' ? v : undefined })} />
+            <ChampValeur unite="allure" placeholder="allure max" valeur={bloc.allure_max_s_km} onChange={v => maj({ allure_max_s_km: typeof v === 'number' ? v : undefined })} />
+          </>
+        )}
         <input
           className={`${champ} w-16`}
           inputMode="numeric"
@@ -128,8 +137,8 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
           <button
             type="button"
             onClick={() => maj({
-              etapes: [{ duree_min: bloc.duree_min, distance_km: bloc.distance_km, zone_cible: bloc.zone_cible, fc_cible: bloc.fc_cible, allure_cible_s_km: bloc.allure_cible_s_km, libelle: bloc.libelle }],
-              duree_min: undefined, distance_km: undefined, zone_cible: undefined, fc_cible: undefined, allure_cible_s_km: undefined, libelle: undefined,
+              etapes: [{ duree_min: bloc.duree_min, distance_km: bloc.distance_km, zone_cible: bloc.zone_cible, fc_cible: bloc.fc_cible, libelle: bloc.libelle }],
+              duree_min: undefined, distance_km: undefined, zone_cible: undefined, fc_cible: undefined, libelle: undefined,
             })}
             className="text-xs text-slate-400 hover:text-orange-400"
           >

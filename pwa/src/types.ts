@@ -8,7 +8,8 @@ export type ZoneCible = 'Z1' | 'Z2' | 'Z3' | 'Z4' | 'Z5'
 export type ValeurPrescrite = number | [number, number]
 
 // Bloc de la séance tel que poussé sur la montre : une étape (durée et/ou
-// distance, cible FC en zone ou en bpm, allure cible en s/km) ou un groupe
+// distance, cible FC en zone ou en bpm ou fourchette d'allure en s/km, pas
+// les deux) ou un groupe
 // d'étapes (etapes), répété `repetitions` fois. Rôle hérité du parent s'il est
 // absent. Les anciens blocs n'ont que zone_cible et duree_min.
 export interface BlocPrescrit {
@@ -16,7 +17,8 @@ export interface BlocPrescrit {
   libelle?: string
   zone_cible?: ZoneCible
   fc_cible?: [number, number]
-  allure_cible_s_km?: ValeurPrescrite
+  allure_min_s_km?: number // fourchette d'allure en s/km : la plus rapide
+  allure_max_s_km?: number // la plus lente
   duree_min?: ValeurPrescrite
   distance_km?: ValeurPrescrite
   repetitions?: number
@@ -113,6 +115,7 @@ export interface ResultatTest {
   nom: string
   version: number
   role: string
+  phase_index: number | null // rang de la phase (T7 : un résultat par phase), sinon null
   statut: 'evalue' | 'non_evaluable' | 'non_applicable'
   raison: string | null
   phase: { debut_s: number; fin_s: number }

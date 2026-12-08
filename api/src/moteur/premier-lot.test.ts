@@ -31,6 +31,7 @@ function contexte(e: Entree, phase?: Intervalle, seance: Partial<DonneesSeance> 
     seance: { ...SEANCE_VIDE, ...seance },
     decoupage: null,
     zonesFc: ZONES_FC,
+    cibleAllure: null,
   }
 }
 
@@ -169,8 +170,12 @@ test('T2 : un bloc sans cible FC est non évaluable, les autres sont jugés', ()
   assert.equal(b[1].statut, 'non_evaluable')
   assert.match(b[1].raison!, /aucune cible FC/)
   assert.ok(r.mesures.principal.valeur! > 99)
-  const allure = blocsFc(t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', distance_km: 1.5, allure_cible_s_km: 290 }, { role: 'retour_calme', duree_min: 10 }]))
-  assert.match(allure[1].raison!, /allure.*T7/)
+})
+
+test('T2 : une étape à allure cible ne compte pas (jugée par T7)', () => {
+  const r = t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', distance_km: 1.5, allure_min_s_km: 285, allure_max_s_km: 295 }, { role: 'retour_calme', duree_min: 10 }])
+  assert.equal(r.statut, 'evalue')
+  assert.deepEqual(blocsFc(r).map(x => [x.compte, x.statut]), [[true, 'evalue'], [false, null], [false, null]])
 })
 
 test('T2 : zone absente des zones de FC → bloc non évaluable', () => {
