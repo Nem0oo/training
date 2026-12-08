@@ -63,6 +63,25 @@ export function lireDistance(texte: string): number | undefined {
   return t && Number.isFinite(n) && n > 0 ? n : undefined
 }
 
+// Saisie d'une allure en min:s par km : « 4:50 » → 290 s/km.
+export function lireAllure(texte: string): number | undefined {
+  const ms = /^(\d+):([0-5]\d)$/.exec(texte.trim())
+  return ms ? Number(ms[1]) * 60 + Number(ms[2]) || undefined : undefined
+}
+
+// Saisie d'une FC en bpm : « 165 ».
+export function lireFc(texte: string): number | undefined {
+  const t = texte.trim()
+  const n = Number(t)
+  return t && Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+// Allure en s/km affichée « 4'50 ».
+export function texteAllure(s: number): string {
+  const r = Math.round(s)
+  return `${Math.floor(r / 60)}'${String(r % 60).padStart(2, '0')}`
+}
+
 // Saisie d'une valeur fixe ou d'une plage « bas-haut » (« 75-90 », « 12–14 »).
 export function lirePlage(texte: string, lire: (t: string) => number | undefined): ValeurPrescrite | undefined {
   const parties = texte.split(/\s*[-–]\s*/)
@@ -77,8 +96,10 @@ export const LIBELLES_ROLE: Record<RolePhase, string> = {
   echauffement: 'Échauffement', ef: 'EF', bloc: 'Bloc', recuperation: 'Récupération', retour_calme: 'Retour au calme',
 }
 
-// Texte d'une étape ou d'un groupe : « 15' Z1 », « 3 km rapide », « 3 × (20" rapide, 40" lent) ».
+// Texte d'une étape ou d'un groupe : « 15' Z1 », « 3 km rapide @ 4'50/km »,
+// « 15' 165–175 bpm », « 3 × (20" rapide, 40" lent) ».
 export function texteEtape(b: BlocPrescrit, avecRole = false): string {
+  const a = b.allure_cible_s_km
   const parties = [
     avecRole && b.role ? LIBELLES_ROLE[b.role] : null,
     b.etapes ? `(${b.etapes.map(e => texteEtape(e, true)).join(', ')})` : null,
@@ -86,6 +107,8 @@ export function texteEtape(b: BlocPrescrit, avecRole = false): string {
     b.duree_min != null && !b.etapes ? (b.distance_km != null ? `(~${texteValeur(b.duree_min, 'min')})` : texteValeur(b.duree_min, 'min')) : null,
     b.libelle ?? null,
     b.zone_cible ?? null,
+    b.fc_cible ? (b.fc_cible[0] === b.fc_cible[1] ? `${b.fc_cible[0]} bpm` : `${b.fc_cible[0]}–${b.fc_cible[1]} bpm`) : null,
+    a != null ? `@ ${typeof a === 'number' ? texteAllure(a) : `${texteAllure(a[0])}–${texteAllure(a[1])}`}/km` : null,
   ].filter(Boolean)
   const corps = parties.join(' ')
   return b.repetitions && b.repetitions > 1 ? `${b.repetitions} × ${corps}` : corps

@@ -27,6 +27,7 @@ export interface ParametresEvaluation {
   communs: ParametresCommuns
   tests: Record<string, Parametres> // paramètres courants de chaque test
   fcEntreeZ2: number | null
+  zonesFc: Record<string, [number, number]> // « Z1 » à « Z5 » → [fc_min, fc_max]
 }
 
 export interface ResultatTest {
@@ -142,6 +143,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
       communs: p.communs,
       decrochage,
       decoupage,
+      zonesFc: p.zonesFc,
       seance: {
         blocs_prescrits: seance.blocs_prescrits,
         duree_prescrite_min: seance.duree_prescrite_min,

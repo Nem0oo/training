@@ -128,10 +128,10 @@ test('rôles inconnus : seule « entière » reste calculable ; une phase unique
 test('gabarits : chaque type a ses tests et leur rôle ; « reprise » n’a aucun test', () => {
   assert.deepEqual([...TYPES_SEANCE], ['endurance', 'fractionne', 'cotes', 'recuperation', 'competition', 'autre'])
   assert.deepEqual(gabarit('endurance', []), [
-    { test: 'T1', role: 'bloc_ou_entiere' }, { test: 'T2', role: 'partie_ef' }, { test: 'T3', role: 'partie_ef' },
-    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, { test: 'T8', role: 'bloc' },
+    { test: 'T1', role: 'bloc_ou_entiere' }, { test: 'T2', role: 'entiere' }, { test: 'T3', role: 'partie_ef' },
+    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' },
   ])
-  assert.deepEqual(gabarit('fractionne', []).map(g => g.test), ['T1', 'T8'])
+  assert.deepEqual(gabarit('fractionne', []).map(g => g.test), ['T1', 'T2'])
   assert.deepEqual(gabarit('competition', []).map(g => g.test), ['T1', 'T6'])
   for (const t of ['cotes', 'recuperation', 'autre'] as const) assert.deepEqual(gabarit(t, []).map(g => g.test), ['T1'])
   for (const t of TYPES_SEANCE) assert.deepEqual(gabarit(t, ['reprise']), [], t)

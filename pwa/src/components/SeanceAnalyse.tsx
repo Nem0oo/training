@@ -79,9 +79,17 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
   const axeFc: Axe = { lo: fcLo, hi: fcHi, couleur: COULEURS.fc, format: v => String(Math.round(v)) }
   const [alLo, alHi] = etendueRobuste(detail.allure_s_km)
   const axeAllure: Axe = { lo: alLo, hi: alHi, inverse: true, couleur: COULEURS.allure, format: allure }
+  // Cibles FC de T2 : bornes de chaque bloc jugé sur son temps jugé ; anciens
+  // résultats : FC max sur toute la séance.
+  const blocsT2 = (t2?.details.blocs as BlocFcT2[] | undefined) ?? []
   const fcMax = t2?.parametres.test.fc_max
-  const segFc: Segment[] = fcMax != null && fcMax > fcLo && fcMax < fcHi
-    ? [{ x0: 0, x1: total, y0: fcMax, y1: fcMax, axe: 'G', couleur: COULEURS.fc, tirets: '6 4' }] : []
+  const bornesFc: { x0: number; x1: number; y: number }[] = blocsT2.length
+    ? blocsT2.flatMap(b => b.statut === 'evalue' && b.cibles
+      ? b.cibles.flatMap(c => c.fc.map(y => ({ x0: b.debut_s!, x1: b.fin_s!, y }))) : [])
+    : fcMax != null ? [{ x0: 0, x1: total, y: fcMax }] : []
+  const segFc: Segment[] = bornesFc
+    .filter(s => s.y > fcLo && s.y < fcHi)
+    .map(s => ({ x0: s.x0, x1: s.x1, y0: s.y, y1: s.y, axe: 'G', couleur: COULEURS.fc, tirets: '6 4' }))
 
   const [rLo, rHi] = etendue([detail.rendement_brut, detail.rendement_ajuste], 0.08)
   const axeR: Axe = { lo: rLo, hi: rHi, format: v => String(Math.round(v)) }
@@ -117,7 +125,7 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
         <GraphiqueTemps t={detail.t} vue={vue} setVue={setVue} hauteur={200} axeG={axeFc} axeD={axeAllure}
           bandes={horsFenetre} segments={segFc} reperes={reperes}
           series={[{ y: detail.allure_s_km, axe: 'D', couleur: COULEURS.allure, epaisseur: 1.2 }, { y: detail.fc, axe: 'G', couleur: COULEURS.fc }]} />
-        {legende([[COULEURS.fc, 'FC'], [COULEURS.allure, 'Allure'], ...(segFc.length ? [[COULEURS.fc, 'FC max (T2)', true] as [string, string, boolean]] : [])])}
+        {legende([[COULEURS.fc, 'FC'], [COULEURS.allure, 'Allure'], ...(segFc.length ? [[COULEURS.fc, blocsT2.length ? 'Cible FC des blocs (T2)' : 'FC max (T2)', true] as [string, string, boolean]] : [])])}
       </div>
       <div>
         <p className="text-xs font-medium text-slate-400 mb-1 px-1">Rendement : battements par km (plus bas = mieux)</p>
@@ -160,6 +168,29 @@ const prescrit = (m: BlocJugeT1['mesures'][number]) => {
   return lo === hi ? `${nb(lo, 2)}${u}` : `${nb(lo, 2)}–${nb(hi, 2)}${u}`
 }
 
+// T2 bloc par bloc (détail renvoyé par l'API).
+interface BlocFcT2 {
+  bloc: number
+  role: string | null
+  compte: boolean
+  statut: 'evalue' | 'non_evaluable' | null
+  raison?: string
+  cibles?: { zone?: string; fc: [number, number] }[]
+  debut_s?: number
+  fin_s?: number
+  dans_pct?: number
+  au_dessus_pct?: number
+  en_dessous_pct?: number
+}
+const cible = (c: { zone?: string; fc: [number, number] }) => `${c.zone ? `${c.zone} : ` : ''}${c.fc[0]}–${c.fc[1]}`
+
+// Anciens résultats (T2 version 1, T8) : une seule plage sur la phase.
+function plageUnique(r: ResultatTest) {
+  const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
+  const p = r.mesures.principal
+  return [{ texte: `${nb(p.valeur, 0)} % du temps dans la plage (au-dessus ${nb(d.au_dessus_pct, 0)} %, en dessous ${nb(d.en_dessous_pct, 0)} %)`, reussi: p.reussi }]
+}
+
 // Texte de la valeur d'un test évalué, selon le test.
 function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: boolean | null }[] {
   const m = r.mesures
@@ -176,11 +207,18 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
         reussi: b.reussi,
       }))
     }
-    case 'T2':
-    case 'T8': {
-      const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
-      return [{ texte: `${nb(p.valeur, 0)} % du temps dans la plage (au-dessus ${nb(d.au_dessus_pct, 0)} %, en dessous ${nb(d.en_dessous_pct, 0)} %)`, reussi: p.reussi }]
+    case 'T2': {
+      const blocs = r.details.blocs as BlocFcT2[] | undefined
+      if (blocs) return blocs.map(b => ({
+        label: `${b.bloc + 1}. ${b.role ? LIBELLES_PHASE[b.role] : 'Bloc'}${b.cibles?.length ? ` (${b.cibles.map(cible).join(', ')})` : ''}`,
+        texte: !b.compte ? 'non compté'
+          : b.statut !== 'evalue' ? `non évaluable : ${b.raison}`
+          : `${nb(b.dans_pct, 0)} % du temps dans la plage (au-dessus ${nb(b.au_dessus_pct, 0)} %, en dessous ${nb(b.en_dessous_pct, 0)} %)`,
+        reussi: null,
+      }))
+      return plageUnique(r)
     }
+    case 'T8': return plageUnique(r)
     case 'T3': return (['brut', 'ajuste'] as const).map(v => ({
       label: v === 'brut' ? 'Brute' : 'Ajustée', texte: `${signe(m[v]?.valeur)} %/h`, reussi: m[v]?.reussi ?? null,
     }))

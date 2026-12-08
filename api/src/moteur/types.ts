@@ -36,7 +36,8 @@ export interface ContexteTest {
   communs: ParametresCommuns
   decrochage: ParametresDecrochage
   seance: DonneesSeance
-  decoupage: Decoupage | null // phases de l'activité (T1 bloc par bloc)
+  decoupage: Decoupage | null // phases de l'activité (T1 et T2 bloc par bloc)
+  zonesFc: Record<string, [number, number]> // « Z1 » à « Z5 » → [fc_min, fc_max] (fc_zones), zones présentes seulement
 }
 
 export interface Mesure {

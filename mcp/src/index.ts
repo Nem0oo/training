@@ -28,7 +28,8 @@ const seanceCategorie = z.enum(['cardio', 'renforcement', 'competition', 'autre'
 const natureEffort = z.enum(['continu', 'repetition_courte', 'non_applicable'])
 const zoneCible = z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z5'])
 const rolePhase = z.enum(['echauffement', 'ef', 'bloc', 'recuperation', 'retour_calme'])
-// Étape de montre : rôle (sinon celui du bloc parent), libellé, zone, durée et/ou
+// Étape de montre : rôle (sinon celui du bloc parent), libellé, cible FC (zone ou
+// plage de bpm), allure cible, durée et/ou
 // distance (valeur fixe ou plage [bas, haut]) ; `repetitions` la répète.
 // Trois niveaux d'imbrication au plus (limite de l'API).
 const valeur = z.union([
@@ -38,7 +39,10 @@ const valeur = z.union([
 const etapeFeuille = z.object({
   role: rolePhase.optional(),
   libelle: z.string().optional(),
-  zone_cible: zoneCible.optional(),
+  zone_cible: zoneCible.describe("Cible FC en zone (bornes de la table des zones de FC). T2 juge la FC des étapes EF et Bloc sur leur cible ; une étape EF ou Bloc sans cible FC est non évaluable").optional(),
+  fc_cible: z.tuple([z.number().positive(), z.number().positive()]).refine(([a, b]) => a <= b, 'plage [bas, haut] avec bas ≤ haut')
+    .describe("Cible FC en bpm, plage [bas, haut], à la place de zone_cible (pas les deux). Ex : [165, 175]").optional(),
+  allure_cible_s_km: valeur.describe("Allure visée en secondes par km, fixe (290 = 4'50/km) ou plage [285, 295]. Jugée plus tard par T7 (non implémenté) ; T2 ne l'utilise pas").optional(),
   duree_min: valeur.describe("Durée en minutes, fixe (15) ou plage [75, 90]").optional(),
   distance_km: valeur.describe("Distance en km, fixe (3) ou plage [12, 14]. Si l'étape a aussi une durée, la distance fait foi pour T1").optional(),
   repetitions: z.number().int().min(1).max(50).optional(),
@@ -58,7 +62,7 @@ const valeursCoach = {
   phases_prescrites: z.array(rolePhase).nullable()
     .describe("Phases de la séance dans l'ordre, une par étape de la séance programmée sur la montre. Calculées par l'API depuis blocs_prescrits quand chaque étape a un rôle : ne les donner que pour corriger ce calcul (ex : 3 phases ['echauffement', 'bloc', 'retour_calme'] si la sortie n'est pas programmée et que le bouton tour n'est pressé qu'entre les phases). Sans phases, les tests ne sont calculables que si l'activité n'est pas découpée.").optional(),
   parametres_coach: z.record(z.string(), z.record(z.string(), z.number().nullable())).nullable()
-    .describe("Valeurs du coach par test, qui remplacent les valeurs par défaut pour cette séance. Clés acceptées : T1 delta_min_pct, delta_max_pct ; T2 et T8 fc_min, fc_max ; T3 limite_derive_pct_h ; T6 duree_min_application_min, tolerance_g_h. Ex : { \"T2\": { \"fc_max\": 160 } }").optional(),
+    .describe("Valeurs du coach par test, qui remplacent les valeurs par défaut pour cette séance. Clés acceptées : T1 delta_min_pct, delta_max_pct ; T3 limite_derive_pct_h ; T6 duree_min_application_min, tolerance_g_h. Les cibles FC se fixent dans chaque bloc (zone_cible ou fc_cible). Ex : { \"T3\": { \"limite_derive_pct_h\": 5 } }").optional(),
 }
 
 // tools.ts est un client HTTP (fetch) vers l'API — toutes ses fonctions sont

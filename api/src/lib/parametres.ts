@@ -112,3 +112,15 @@ export function fcEntreeZ2(): number | null {
   const z = db.prepare("SELECT fc_min FROM fc_zones WHERE nom LIKE 'Zone 2%' OR nom LIKE 'Z2%' ORDER BY ordre LIMIT 1").get() as { fc_min: number } | undefined
   return z?.fc_min ?? null
 }
+
+// Bornes des zones de FC par numéro : { Z1: [fc_min, fc_max], … }. Une zone
+// est reconnue à son nom (« Zone 2… » ou « Z2… ») ; les zones absentes manquent.
+export function zonesFc(): Record<string, [number, number]> {
+  const lire = db.prepare("SELECT fc_min, fc_max FROM fc_zones WHERE nom LIKE ? OR nom LIKE ? ORDER BY ordre LIMIT 1")
+  const zones: Record<string, [number, number]> = {}
+  for (let n = 1; n <= 5; n++) {
+    const z = lire.get(`Zone ${n}%`, `Z${n}%`) as { fc_min: number; fc_max: number } | undefined
+    if (z) zones[`Z${n}`] = [z.fc_min, z.fc_max]
+  }
+  return zones
+}

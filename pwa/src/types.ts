@@ -8,13 +8,15 @@ export type ZoneCible = 'Z1' | 'Z2' | 'Z3' | 'Z4' | 'Z5'
 export type ValeurPrescrite = number | [number, number]
 
 // Bloc de la séance tel que poussé sur la montre : une étape (durée et/ou
-// distance) ou un groupe d'étapes (etapes), répété `repetitions` fois. Rôle
-// hérité du parent s'il est absent. Les anciens blocs n'ont que zone_cible et
-// duree_min.
+// distance, cible FC en zone ou en bpm, allure cible en s/km) ou un groupe
+// d'étapes (etapes), répété `repetitions` fois. Rôle hérité du parent s'il est
+// absent. Les anciens blocs n'ont que zone_cible et duree_min.
 export interface BlocPrescrit {
   role?: RolePhase
   libelle?: string
   zone_cible?: ZoneCible
+  fc_cible?: [number, number]
+  allure_cible_s_km?: ValeurPrescrite
   duree_min?: ValeurPrescrite
   distance_km?: ValeurPrescrite
   repetitions?: number

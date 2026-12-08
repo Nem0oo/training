@@ -8,7 +8,7 @@ import { fetchGarminActivity, type GarminActivity } from '../garmin/client.js'
 import { evaluerSeance, type SeanceAEvaluer } from '../moteur/evaluer.js'
 import { REGISTRE } from '../moteur/registre.js'
 import type { TypeSeance } from '../moteur/gabarits.js'
-import { fcEntreeZ2, lireParametres } from './parametres.js'
+import { fcEntreeZ2, lireParametres, zonesFc } from './parametres.js'
 
 type Ligne = Record<string, unknown>
 
@@ -33,7 +33,7 @@ function seanceAEvaluer(s: Ligne): SeanceAEvaluer {
 export function enregistrerCalcul(seanceId: string, activite: GarminActivity, valider: boolean): string {
   const s = db.prepare('SELECT * FROM seances WHERE id = ?').get(seanceId) as Ligne
   const params = lireParametres()
-  const ev = evaluerSeance(activite, seanceAEvaluer(s), { communs: params.communs, tests: params.tests, fcEntreeZ2: fcEntreeZ2() })
+  const ev = evaluerSeance(activite, seanceAEvaluer(s), { communs: params.communs, tests: params.tests, fcEntreeZ2: fcEntreeZ2(), zonesFc: zonesFc() })
   const id = uuidv4()
   const now = new Date().toISOString()
   const insererResultat = db.prepare(`

@@ -107,3 +107,23 @@ test('étapes déroulées : bloc de premier niveau, rôle hérité, prescription
     { bloc: 0, role: 'ef', duree_min: [75, 90], distance_km: [12, 12] },
   ])
 })
+
+test('validation : cible FC en zone ou en plage de bpm, allure cible en s/km', () => {
+  assert.equal(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [165, 175] }]), null)
+  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_cible_s_km: 290 }]), null)
+  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, allure_cible_s_km: [285, 295] }]), null)
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [175, 165] }])!, /fc_cible/)
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: 170 }])!, /fc_cible/)
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, fc_cible: [165, 175], zone_cible: 'Z3' }])!, /zone_cible ou fc_cible/)
+  assert.match(validerBlocs([{ role: 'bloc', duree_min: 15, allure_cible_s_km: [295, 285] }])!, /allure_cible_s_km/)
+})
+
+test('étapes déroulées : cibles FC et allure de chaque étape', () => {
+  assert.deepEqual(deroulerEtapes([
+    { role: 'ef', duree_min: 40, zone_cible: 'Z2' },
+    { role: 'bloc', distance_km: 3, fc_cible: [165, 175], allure_cible_s_km: 290 },
+  ]), [
+    { bloc: 0, role: 'ef', duree_min: [40, 40], zone_cible: 'Z2' },
+    { bloc: 1, role: 'bloc', distance_km: [3, 3], fc_cible: [165, 175], allure_cible_s_km: [290, 290] },
+  ])
+})

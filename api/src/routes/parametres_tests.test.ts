@@ -41,7 +41,7 @@ const duTest = (data: { tests: { id: string; parametres: Param[] }[] }, id: stri
 
 test('au démarrage, les valeurs par défaut de la section 7 sont copiées en base', () => {
   const n = (db.prepare('SELECT COUNT(*) AS n FROM parametres_tests').get() as { n: number }).n
-  assert.ok(n >= 8 + 11, String(n))
+  assert.ok(n >= 8 + 7, String(n))
   const p = lireParametres()
   assert.equal(p.communs.lissage_rendement_s, 120)
   assert.equal(p.communs.allure_max_s_km, 600)
@@ -87,7 +87,7 @@ test('validation : nombre, bornes, entier, null seulement pour une valeur « à 
     ['commun/lissage_signal_s', -5],
     ['commun/echantillonnage_pente', 999.5],
     ['commun/lissage_signal_s', null],
-    ['T2/fc_max', 400],
+    ['T1/delta_max_pct', 400],
   ] as const) {
     assert.equal((await call('PUT', `/api/parametres-tests/${path}`, { valeur })).status, 400, `${path} = ${valeur}`)
   }
