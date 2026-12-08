@@ -3,10 +3,13 @@ import { ROLES_PHASE, type RolePhase } from './phases.js'
 // Blocs prescrits d'une séance, écrits par le coach : la structure de la
 // séance telle qu'elle est poussée sur la montre. Un bloc est soit une étape
 // (durée et/ou distance), soit un groupe d'étapes (etapes) ; `repetitions` le
-// répète. Durée, distance et allure cible (s/km) sont une valeur fixe ou une
-// plage [bas, haut] ; la cible FC est une zone (zone_cible) ou une plage de bpm
-// (fc_cible), pas les deux.
-// Le rôle d'une étape est le sien, sinon celui du bloc qui la contient.
+// répète. Durée et distance sont une valeur fixe ou une plage [bas, haut].
+// Une étape vise une FC ou une allure, pas les deux : FC en zone (zone_cible)
+// ou en bpm (fc_cible), allure en fourchette allure_min_s_km (la plus rapide)
+// à allure_max_s_km (la plus lente).
+// Le rôle d'une étape est le sien, sinon celui du bloc qui la contient. Une
+// étape sans rôle propre hérite aussi de la fourchette d'allure du bloc ; une
+// étape qui a son propre rôle (une récupération) n'en hérite pas.
 // Les anciens blocs (zone + durée, sans rôle) restent valides mais ne donnent
 // aucune phase.
 export type Valeur = number | [number, number]
@@ -16,7 +19,8 @@ export interface Bloc {
   libelle?: string
   zone_cible?: string
   fc_cible?: [number, number]
-  allure_cible_s_km?: Valeur
+  allure_min_s_km?: number
+  allure_max_s_km?: number
   duree_min?: Valeur
   distance_km?: Valeur
   repetitions?: number
@@ -32,8 +36,12 @@ export interface EtapeDeroulee {
   distance_km?: [number, number]
   zone_cible?: string
   fc_cible?: [number, number]
-  allure_cible_s_km?: [number, number]
+  allure_s_km?: [number, number] // fourchette [la plus rapide, la plus lente], héritée comprise
 }
+
+const ALLURE_MIN = 150
+const ALLURE_MAX = 900
+const ERREUR_ALLURE = `allure_min_s_km et allure_max_s_km : deux nombres de ${ALLURE_MIN} à ${ALLURE_MAX} s/km, min ≤ max, ensemble ou aucun`
 
 const ZONES = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
 const PROFONDEUR_MAX = 3
@@ -47,6 +55,11 @@ function valeurValide(v: unknown): boolean {
   return Array.isArray(v) && v.length === 2 && positif(v[0]) && positif(v[1]) && v[0] <= v[1]
 }
 
+// Plage de FC : la borne basse peut être 0 (seul le plafond compte).
+function fcValide(v: unknown): boolean {
+  return Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && Number.isFinite(v[0]) && v[0] >= 0 && positif(v[1]) && v[0] <= v[1]
+}
+
 export function plage(v: Valeur | undefined): [number, number] | undefined {
   if (v === undefined) return undefined
   return typeof v === 'number' ? [v, v] : [v[0], v[1]]
@@ -58,17 +71,27 @@ function nbEtapes(b: Bloc): number {
   return une * (b.repetitions ?? 1)
 }
 
-function validerBloc(v: unknown, profondeur: number): string | null {
+function allureValide(b: Record<string, unknown>): boolean {
+  const { allure_min_s_km: a, allure_max_s_km: z } = b
+  if (a === undefined && z === undefined) return true
+  const dansBornes = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= ALLURE_MIN && x <= ALLURE_MAX
+  return dansBornes(a) && dansBornes(z) && (a as number) <= (z as number)
+}
+
+// `allureHeritee` : le bloc parent vise une allure.
+function validerBloc(v: unknown, profondeur: number, allureHeritee = false): string | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'chaque bloc doit être un objet'
   const b = v as Record<string, unknown>
+  if (!allureValide(b)) return ERREUR_ALLURE
+  const allure = b.allure_min_s_km !== undefined || (allureHeritee && b.role === undefined)
+  if (allure && (b.zone_cible !== undefined || b.fc_cible !== undefined)) return 'une étape vise une FC ou une allure, pas les deux'
   if (b.role !== undefined && !ROLES_PHASE.includes(b.role as RolePhase)) return `role invalide : ${b.role}`
   if (b.libelle !== undefined && typeof b.libelle !== 'string') return 'libelle doit être une chaîne'
   if (b.zone_cible !== undefined && !ZONES.includes(b.zone_cible as string)) return `zone_cible invalide : ${b.zone_cible}`
   if (b.duree_min !== undefined && !valeurValide(b.duree_min)) return 'duree_min doit être un nombre > 0 ou une plage [bas, haut]'
   if (b.distance_km !== undefined && !valeurValide(b.distance_km)) return 'distance_km doit être un nombre > 0 ou une plage [bas, haut]'
-  if (b.fc_cible !== undefined && !(Array.isArray(b.fc_cible) && valeurValide(b.fc_cible))) return 'fc_cible doit être une plage [bas, haut] en bpm'
+  if (b.fc_cible !== undefined && !fcValide(b.fc_cible)) return 'fc_cible doit être une plage [bas, haut] en bpm (bas ≥ 0, haut > 0)'
   if (b.fc_cible !== undefined && b.zone_cible !== undefined) return 'un bloc a une zone_cible ou fc_cible, pas les deux'
-  if (b.allure_cible_s_km !== undefined && !valeurValide(b.allure_cible_s_km)) return 'allure_cible_s_km doit être un nombre > 0 ou une plage [bas, haut] (s/km)'
   if (b.repetitions !== undefined && (!Number.isInteger(b.repetitions) || (b.repetitions as number) < 1 || (b.repetitions as number) > REPETITIONS_MAX)) {
     return `repetitions doit être un entier entre 1 et ${REPETITIONS_MAX}`
   }
@@ -76,7 +99,7 @@ function validerBloc(v: unknown, profondeur: number): string | null {
     if (profondeur >= PROFONDEUR_MAX) return `imbrication des étapes limitée à ${PROFONDEUR_MAX} niveaux`
     if (!Array.isArray(b.etapes) || b.etapes.length === 0) return 'etapes doit être un tableau non vide'
     for (const e of b.etapes) {
-      const err = validerBloc(e, profondeur + 1)
+      const err = validerBloc(e, profondeur + 1, allure)
       if (err) return err
     }
   } else if (b.duree_min === undefined && b.distance_km === undefined && profondeur === 0 && b.libelle === undefined) {
@@ -96,11 +119,14 @@ export function validerBlocs(blocs: unknown): string | null {
   return null
 }
 
-function derouler(b: Bloc, index: number, herite: RolePhase | undefined): EtapeDeroulee[] {
+function derouler(b: Bloc, index: number, herite: RolePhase | undefined, allureHeritee?: [number, number]): EtapeDeroulee[] {
   const role = b.role ?? herite
+  const allure: [number, number] | undefined = b.allure_min_s_km !== undefined && b.allure_max_s_km !== undefined
+    ? [b.allure_min_s_km, b.allure_max_s_km]
+    : b.role === undefined ? allureHeritee : undefined
   let une: EtapeDeroulee[]
   if (b.etapes) {
-    une = b.etapes.flatMap(e => derouler(e, index, role))
+    une = b.etapes.flatMap(e => derouler(e, index, role, allure))
   } else {
     const etape: EtapeDeroulee = { bloc: index }
     if (role !== undefined) etape.role = role
@@ -110,8 +136,7 @@ function derouler(b: Bloc, index: number, herite: RolePhase | undefined): EtapeD
     if (distance) etape.distance_km = distance
     if (b.zone_cible !== undefined) etape.zone_cible = b.zone_cible
     if (b.fc_cible !== undefined) etape.fc_cible = [b.fc_cible[0], b.fc_cible[1]]
-    const allure = plage(b.allure_cible_s_km)
-    if (allure) etape.allure_cible_s_km = allure
+    if (allure) etape.allure_s_km = [allure[0], allure[1]]
     une = [etape]
   }
   return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
@@ -120,6 +145,12 @@ function derouler(b: Bloc, index: number, herite: RolePhase | undefined): EtapeD
 // Étapes de montre dans l'ordre, une par phase attendue de l'activité.
 export function deroulerEtapes(blocs: Bloc[] | null | undefined): EtapeDeroulee[] {
   return (blocs ?? []).flatMap((b, i) => derouler(b, i, undefined))
+}
+
+// Fourchette d'allure [min, max] de chaque phase, dans l'ordre des phases ;
+// null pour une phase sans allure cible.
+export function ciblesAllureParPhase(blocs: Bloc[] | null | undefined): ([number, number] | null)[] {
+  return deroulerEtapes(blocs).map(e => e.allure_s_km ?? null)
 }
 
 // Phases de la séance : une par étape de montre, dans l'ordre. null si une

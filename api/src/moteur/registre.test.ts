@@ -8,7 +8,7 @@ test('le registre liste T1 à T13 dans l\'ordre, sans doublon', () => {
 
 test('premier lot implémenté, les autres déclarés « non implémenté »', () => {
   const implementes = REGISTRE.filter(estImplemente).map(t => t.id)
-  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6'])
+  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6', 'T7'])
   for (const t of REGISTRE) assert.ok(t.nom.length > 0, t.id)
 })
 
@@ -32,6 +32,7 @@ test('valeurs par défaut de la section 7', () => {
   assert.deepEqual(defauts('T3'), { duree_min_utile_min: 15, limite_derive_pct_h: null })
   assert.deepEqual(defauts('T4'), { marge_pct: 3, duree_min_depassement_min: 5 })
   assert.deepEqual(defauts('T6'), { duree_min_application_min: 0, tolerance_g_h: null })
+  assert.deepEqual(defauts('T7'), {})
 })
 
 test('moduleTest renvoie undefined pour un identifiant inconnu ou non implémenté', () => {

@@ -29,7 +29,7 @@ const natureEffort = z.enum(['continu', 'repetition_courte', 'non_applicable'])
 const zoneCible = z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z5'])
 const rolePhase = z.enum(['echauffement', 'ef', 'bloc', 'recuperation', 'retour_calme'])
 // Étape de montre : rôle (sinon celui du bloc parent), libellé, cible FC (zone ou
-// plage de bpm), allure cible, durée et/ou
+// plage de bpm) ou fourchette d'allure, durée et/ou
 // distance (valeur fixe ou plage [bas, haut]) ; `repetitions` la répète.
 // Trois niveaux d'imbrication au plus (limite de l'API).
 const valeur = z.union([
@@ -40,9 +40,10 @@ const etapeFeuille = z.object({
   role: rolePhase.optional(),
   libelle: z.string().optional(),
   zone_cible: zoneCible.describe("Cible FC en zone (bornes de la table des zones de FC). T2 juge la FC des étapes EF et Bloc sur leur cible ; une étape EF ou Bloc sans cible FC est non évaluable").optional(),
-  fc_cible: z.tuple([z.number().positive(), z.number().positive()]).refine(([a, b]) => a <= b, 'plage [bas, haut] avec bas ≤ haut')
-    .describe("Cible FC en bpm, plage [bas, haut], à la place de zone_cible (pas les deux). Ex : [165, 175]").optional(),
-  allure_cible_s_km: valeur.describe("Allure visée en secondes par km, fixe (290 = 4'50/km) ou plage [285, 295]. Jugée plus tard par T7 (non implémenté) ; T2 ne l'utilise pas").optional(),
+  fc_cible: z.tuple([z.number().min(0), z.number().positive()]).refine(([a, b]) => a <= b, 'plage [bas, haut] avec bas ≤ haut')
+    .describe("Cible FC en bpm, plage [bas, haut], à la place de zone_cible (pas les deux). Ex : [165, 175], ou [0, 163] pour un plafond seul").optional(),
+  allure_min_s_km: z.number().min(150).max(900).describe("Fourchette d'allure visée, borne la plus rapide, en secondes par km (295 = 4'55/km). Avec allure_max_s_km, les deux ou aucun. Une étape vise une allure ou une FC (zone_cible, fc_cible), pas les deux. Héritée par les étapes du bloc qui n'ont pas leur propre rôle. Jugée par T7").optional(),
+  allure_max_s_km: z.number().min(150).max(900).describe("Fourchette d'allure visée, borne la plus lente, en secondes par km (305 = 5'05/km). Le delta est compris dans la fourchette").optional(),
   duree_min: valeur.describe("Durée en minutes, fixe (15) ou plage [75, 90]").optional(),
   distance_km: valeur.describe("Distance en km, fixe (3) ou plage [12, 14]. Si l'étape a aussi une durée, la distance fait foi pour T1").optional(),
   repetitions: z.number().int().min(1).max(50).optional(),
@@ -186,7 +187,7 @@ server.addTool({
 
 server.addTool({
   name: 'get_resultats_tests',
-  description: "Résultats des tests de séance (calcul courant validé), pour une séance ou une période : par test, identifiant, nom, version, statut (evalue, non_evaluable avec raison, non_applicable), mesures (valeur, score, réussi ; « brut » et « ajuste » pour T3 et T4), annotation « représentatif » avec sa raison, paramètres utilisés et date de calcul ; plus les valeurs de contexte de la séance (durée, distance, FC et allure moyennes, dénivelé positif et négatif, température, dérive globale). Aucun score global ni décision : c'est au conseil de classe de juger. Sans filtre : toutes les séances calculées.",
+  description: "Résultats des tests de séance (calcul courant validé), pour une séance ou une période : par test, identifiant, nom, version, statut (evalue, non_evaluable avec raison, non_applicable), mesures (valeur, score, réussi ; « brut » et « ajuste » pour T3, T4 et T7), annotation « représentatif » avec sa raison, paramètres utilisés et date de calcul ; T7 (allure tenue) donne un résultat par phase à allure cible, avec son rang phase_index (1 à N) et son intervalle ; phase_index est null pour les autres tests ; plus les valeurs de contexte de la séance (durée, distance, FC et allure moyennes, dénivelé positif et négatif, température, dérive globale). Aucun score global ni décision : c'est au conseil de classe de juger. Sans filtre : toutes les séances calculées.",
   parameters: z.object({
     seance_id: z.string().describe('Id (UUID) de la séance').optional(),
     from: z.string().describe('Date de début ISO (YYYY-MM-DD)').optional(),

@@ -8,8 +8,9 @@ import { nonEvaluable, type ContexteTest, type ModuleTest, type ResultatCalcul }
 // niveau, les étapes « EF » et « Bloc » sont jugées sur leur propre cible FC :
 // la plage de bpm (fc_cible) ou les bornes de la zone (zone_cible, table
 // fc_zones). Une étape EF commence à l'entrée en Z2 (au plus tard au plafond),
-// une étape Bloc dès son début. Les autres étapes ne comptent pas. Un bloc
-// dont une étape comptée n'a pas de cible FC est non évaluable.
+// une étape Bloc dès son début. Les autres étapes, et celles qui visent une
+// allure (jugées par T7), ne comptent pas. Un bloc dont une étape comptée n'a
+// pas de cible FC est non évaluable.
 // Chaque point compte jusqu'au suivant, 10 s au plus (le dernier compte comme
 // l'écart précédent) ; seuls les points valides (FC et allure) comptent.
 
@@ -55,11 +56,11 @@ function cible(ctx: ContexteTest, e: EtapePhase): CibleFc | string {
   if (e.etape.fc_cible) return { fc: e.etape.fc_cible }
   const zone = e.etape.zone_cible
   if (zone) return ctx.zonesFc[zone] ? { zone, fc: ctx.zonesFc[zone] } : `zone ${zone} absente des zones de FC`
-  return e.etape.allure_cible_s_km ? 'cible en allure, jugée par T7' : 'aucune cible FC'
+  return 'aucune cible FC'
 }
 
 function jugerBloc(ctx: ContexteTest, index: number, role: RolePhase | null, etapes: EtapePhase[], c: Cumul): BlocFc {
-  const comptees = etapes.filter(e => e.etape.role && ROLES_COMPTES.has(e.etape.role))
+  const comptees = etapes.filter(e => e.etape.role && ROLES_COMPTES.has(e.etape.role) && !e.etape.allure_s_km)
   if (!comptees.length) return { bloc: index, role, compte: false, statut: null }
   const nonEval = (raison: string): BlocFc => ({ bloc: index, role, compte: true, statut: 'non_evaluable', raison })
   const cibles: CibleFc[] = []
