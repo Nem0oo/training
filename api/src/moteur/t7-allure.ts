@@ -27,7 +27,7 @@ function ecart(allure: number, [min, max]: [number, number]): number {
 
 function calculer(ctx: ContexteTest): ResultatCalcul {
   const { signal: s, phase, communs } = ctx
-  const cible = ctx.cibleAllure
+  const cible = ctx.etape?.allure_s_km
   if (!cible) return { ...nonEvaluable(phase, 'pas de fourchette d\'allure sur la phase', ['brut', 'ajuste']), statut: 'non_applicable' }
   const duree = phase.fin_s - phase.debut_s
   const seuil = 6 * communs.lissage_signal_s

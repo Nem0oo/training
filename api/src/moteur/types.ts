@@ -5,7 +5,7 @@ import type { Signal, ParametresCommuns } from './signal.js'
 import type { ParametresDecrochage } from './derive.js'
 import type { Intervalle } from './fenetre.js'
 import type { Decoupage } from './phases.js'
-import type { Bloc } from './blocs.js'
+import type { Bloc, EtapeDeroulee } from './blocs.js'
 
 export type ModeScore = 'plage' | 'borne_haute' | 'borne_basse' | 'cible_delta' | 'booleen'
 
@@ -36,9 +36,9 @@ export interface ContexteTest {
   communs: ParametresCommuns
   decrochage: ParametresDecrochage
   seance: DonneesSeance
-  decoupage: Decoupage | null // phases de l'activité (T1 et T2 bloc par bloc)
+  decoupage: Decoupage | null // phases de l'activité (T1 bloc par bloc)
   zonesFc: Record<string, [number, number]> // « Z1 » à « Z5 » → [fc_min, fc_max] (fc_zones), zones présentes seulement
-  cibleAllure: [number, number] | null // T7 : fourchette [la plus rapide, la plus lente] en s/km de la phase
+  etape: EtapeDeroulee | null // étape prescrite de la phase (tests jugés phase par phase : cible, rôle), null sinon
 }
 
 export interface Mesure {

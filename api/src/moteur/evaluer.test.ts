@@ -53,10 +53,12 @@ const res = (r: ReturnType<typeof evaluer>, id: string) => r.resultats.find(x =>
 
 test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () => {
   const r = evaluer()
-  assert.deepEqual(r.resultats.map(x => x.phase_index), [null, null, null, null, null, null])
-  assert.deepEqual(r.resultats.map(x => [x.test_id, x.role, x.statut]), [
-    ['T1', 'bloc_ou_entiere', 'evalue'], ['T2', 'entiere', 'evalue'], ['T3', 'partie_ef', 'evalue'],
-    ['T4', 'partie_ef', 'evalue'], ['T6', 'entiere', 'evalue'], ['T7', 'phases_allure', 'non_applicable'],
+  assert.deepEqual(r.resultats.map(x => [x.test_id, x.role, x.phase_index, x.statut]), [
+    ['T1', 'bloc_ou_entiere', null, 'evalue'],
+    ['T2', 'chaque_phase', 1, 'evalue'], ['T2', 'chaque_phase', 2, 'evalue'],
+    ['T3', 'partie_ef', null, 'evalue'], ['T4', 'partie_ef', null, 'evalue'], ['T6', 'entiere', null, 'evalue'],
+    ['T7', 'chaque_phase', null, 'non_applicable'],
+    ['T3', 'chaque_phase', 2, 'evalue'],
   ])
   assert.equal(r.decoupage.conforme, true)
   assert.ok(Math.abs(res(r, 'T1').mesures.principal.valeur! - 100) < 1e-9)
@@ -64,12 +66,49 @@ test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () =>
   assert.equal(res(r, 'T6').mesures.principal.valeur, 0)
 })
 
-test('T2 : FC jugée bloc par bloc sur la cible de chaque bloc', () => {
-  const t2 = res(evaluer(), 'T2')
-  const blocs = t2.details.blocs as { bloc: number; statut: string; dans_pct: number }[]
-  assert.deepEqual(blocs.map(b => [b.bloc, b.statut]), [[0, 'evalue'], [1, 'evalue']])
-  assert.ok(blocs.every(b => b.dans_pct > 99), JSON.stringify(blocs))
-  assert.equal(t2.version, 2)
+test('T2 : une ligne par phase EF ou bloc, chacune sur la cible de son étape', () => {
+  const t2 = evaluer().resultats.filter(x => x.test_id === 'T2')
+  assert.deepEqual(t2.map(x => [x.phase_index, x.version, x.details.cible]), [
+    [1, 3, { zone: 'Z2', fc: [147, 163] }], [2, 3, { fc: [170, 180] }],
+  ])
+  assert.ok(t2.every(x => x.mesures.principal.valeur! > 99), JSON.stringify(t2.map(x => x.mesures)))
+  assert.equal(t2[1].phase.debut_s, 3000) // bloc : toute la phase
+})
+
+test('une cible par phase : allure → T7 et pas T2, FC → T2 et pas T7, sur l\'EF comme sur un bloc', () => {
+  const indices = (r: ReturnType<typeof evaluer>, id: string) => r.resultats.filter(x => x.test_id === id).map(x => x.phase_index)
+  const blocAllure = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, allure_min_s_km: 250, allure_max_s_km: 260 }] })
+  assert.deepEqual(indices(blocAllure, 'T2'), [1])
+  assert.deepEqual(indices(blocAllure, 'T7'), [2])
+  const efAllure = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50, allure_min_s_km: 350, allure_max_s_km: 370 }, { role: 'bloc', duree_min: 10, zone_cible: 'Z3' }] })
+  assert.deepEqual(indices(efAllure, 'T2'), [2])
+  assert.deepEqual(indices(efAllure, 'T7'), [1])
+  // Aucune phase à cible FC : un seul T2, non applicable.
+  const toutAllure = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50, allure_min_s_km: 350, allure_max_s_km: 370 }, { role: 'bloc', duree_min: 10, allure_min_s_km: 250, allure_max_s_km: 260 }] })
+  const t2 = toutAllure.resultats.filter(x => x.test_id === 'T2')
+  assert.deepEqual(t2.map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
+  assert.match(t2[0].raison!, /cible FC/)
+  // T3 sur le bloc quelle que soit sa cible.
+  assert.deepEqual(indices(blocAllure, 'T3'), [null, 2])
+})
+
+test('T3 sur un bloc : toute la phase, sans décrochage ; la dérive globale du contexte reste celle de l\'EF', () => {
+  const r = evaluer()
+  const [ef, bloc] = r.resultats.filter(x => x.test_id === 'T3')
+  assert.equal(bloc.version, 2)
+  assert.deepEqual(bloc.phase, { debut_s: 3000, fin_s: 3600 })
+  assert.equal(bloc.details.role_phase, 'bloc')
+  assert.equal(bloc.details.detection_decrochage, false)
+  assert.equal(bloc.representatif, 'peut_etre_non') // 10 min < 15 min
+  assert.deepEqual(r.contexte.derive_globale_pct_h, ef.details.derive_globale_pct_h)
+})
+
+test('séance sans bloc prescrit : tests par phase non applicables', () => {
+  const r = evaluer({ blocs_prescrits: null })
+  for (const id of ['T2', 'T7']) {
+    const x = r.resultats.filter(y => y.test_id === id)
+    assert.deepEqual(x.map(y => [y.phase_index, y.statut]), [[null, 'non_applicable']], id)
+  }
 })
 
 test('chaque résultat garde la version du test et la copie des paramètres utilisés (valeurs du coach comprises)', () => {
@@ -133,7 +172,7 @@ function trenteTrente(): GarminActivity {
   }
 }
 
-test('fractionné 30/30 : un résultat T7 par répétition, rangs 1 à 6, sans récupération', () => {
+test('fractionné 30/30 : un résultat T7 par répétition, repéré par le rang de sa phase, sans récupération', () => {
   const blocs = [
     { role: 'echauffement' as const, duree_min: 10 },
     { role: 'bloc' as const, repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
@@ -144,15 +183,18 @@ test('fractionné 30/30 : un résultat T7 par répétition, rangs 1 à 6, sans r
     { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
   assert.equal(r.decoupage.conforme, true)
   const t7 = r.resultats.filter(x => x.test_id === 'T7')
-  assert.deepEqual(t7.map(x => x.phase_index), [1, 2, 3, 4, 5, 6])
+  assert.deepEqual(t7.map(x => x.phase_index), [2, 4, 6, 8, 10, 12])
   assert.deepEqual(t7.map(x => x.phase), Array.from({ length: 6 }, (_, k) => ({ debut_s: 600 + 60 * k, fin_s: 630 + 60 * k })))
   for (const x of t7) {
     assert.equal(x.statut, 'evalue')
-    assert.equal(x.role, 'phases_allure')
+    assert.equal(x.role, 'chaque_phase')
     assert.equal(x.mesures.brut.reussi, true)
     assert.ok(Math.abs(x.mesures.brut.valeur! - 285) < 1, String(x.mesures.brut.valeur))
   }
-  assert.ok(r.resultats.filter(x => x.test_id !== 'T7').every(x => x.phase_index === null))
+  // Répétitions de 30 s : T3 est calculé phase par phase et rendu non évaluable (fenêtre trop courte).
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T3').map(x => [x.phase_index, x.statut]), [2, 4, 6, 8, 10, 12].map(i => [i, 'non_evaluable']))
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
+  assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7'].includes(x.test_id)).every(x => x.phase_index === null))
 })
 
 test('T7 : phases différentes des blocs prescrits → un seul résultat non évaluable', () => {
@@ -166,7 +208,7 @@ test('T7 : phases différentes des blocs prescrits → un seul résultat non év
 test('T7 : bloc à allure dans une séance d\'endurance', () => {
   const r = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: 50, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, allure_min_s_km: 250, allure_max_s_km: 260 }] })
   const t7 = r.resultats.filter(x => x.test_id === 'T7')
-  assert.deepEqual(t7.map(x => [x.phase_index, x.statut, x.phase.debut_s]), [[1, 'evalue', 3000]])
+  assert.deepEqual(t7.map(x => [x.phase_index, x.statut, x.phase.debut_s]), [[2, 'evalue', 3000]])
   // 14 km/h ≈ 257 s/km : dans la fourchette.
   assert.ok(t7[0].mesures.brut.valeur! > 95, String(t7[0].mesures.brut.valeur))
 })

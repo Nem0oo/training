@@ -1,13 +1,16 @@
 import { analyseRendement, VERSIONS } from './rendement.js'
 import { nonEvaluable, type Mesure, type ModuleTest } from './types.js'
 
-// T3 Dérive du rendement avant décrochage (section 8) : pente en %/h sur la
-// partie de la fenêtre qui précède le décrochage (toute la fenêtre sans
-// décrochage), en allure brute et en allure ajustée, chacune avec son score.
+// T3 Dérive du rendement (section 8), en allure brute et en allure ajustée,
+// chacune avec son score. Selon le rôle de la phase :
+// - partie EF (ou phase EF) : fenêtre dès l'entrée en Z2, pente sur la partie
+//   qui précède le décrochage (toute la fenêtre sans décrochage) ;
+// - phase de bloc : toute la phase est la fenêtre, sans détection de
+//   décrochage, pente sur toute la phase.
 export const T3: ModuleTest = {
   id: 'T3',
-  nom: 'Dérive du rendement avant décrochage',
-  version: 1,
+  nom: 'Dérive du rendement',
+  version: 2,
   mode: 'borne_haute',
   parametres: [
     // Propriété du calcul (points indépendants après lissage), pas un réglage du coach.
@@ -15,8 +18,11 @@ export const T3: ModuleTest = {
     { cle: 'limite_derive_pct_h', libelle: 'Limite de dérive', unite: '%/h', defaut: null, min: -100, max: 100, coach: true },
   ],
   calculer(ctx, params) {
-    if (ctx.fcEntreeZ2 == null) return nonEvaluable(ctx.phase, 'zone Z2 absente des zones de FC', [...VERSIONS])
-    const a = analyseRendement(ctx, ctx.fcEntreeZ2)
+    const bloc = ctx.etape?.role === 'bloc'
+    if (!bloc && ctx.fcEntreeZ2 == null) return nonEvaluable(ctx.phase, 'zone Z2 absente des zones de FC', [...VERSIONS])
+    const a = analyseRendement(ctx, bloc
+      ? { debut: 'phase', fcEntreeZ2: null, decrochage: false }
+      : { debut: 'entree_z2', fcEntreeZ2: ctx.fcEntreeZ2, decrochage: true })
     if (!a.brut && !a.ajuste) return nonEvaluable(a.fenetre, 'fenêtre de 2 min ou moins, ou rendement indisponible (FC ou allure manquantes)', [...VERSIONS])
 
     const limite = params.limite_derive_pct_h
@@ -41,6 +47,8 @@ export const T3: ModuleTest = {
         ? `partie de fenêtre utilisée sous ${params.duree_min_utile_min ?? 15} min (${courtes.join(', ')})`
         : undefined,
       details: {
+        role_phase: ctx.etape?.role ?? 'partie_ef',
+        detection_decrochage: !bloc,
         fenetre: a.fenetre,
         duree_utilisee_s: dureesUtilisees,
         derive_globale_pct_h: { brut: a.brut?.penteParHeurePct ?? null, ajuste: a.ajuste?.penteParHeurePct ?? null },

@@ -8,7 +8,7 @@ import { signalCommun, PARAMETRES_COMMUNS_DEFAUT, type Entree } from './signal.j
 import { PARAMETRES_DECROCHAGE_DEFAUT } from './derive.js'
 import type { Intervalle } from './fenetre.js'
 import type { Decoupage, RolePhase } from './phases.js'
-import type { Bloc } from './blocs.js'
+import type { Bloc, EtapeDeroulee } from './blocs.js'
 
 const PAS = 5
 
@@ -31,7 +31,7 @@ function contexte(e: Entree, phase?: Intervalle, seance: Partial<DonneesSeance> 
     seance: { ...SEANCE_VIDE, ...seance },
     decoupage: null,
     zonesFc: ZONES_FC,
-    cibleAllure: null,
+    etape: null,
   }
 }
 
@@ -131,86 +131,59 @@ test('T1 : blocs sans correspondance avec les phases → durée prescrite sur la
   assert.ok(Math.abs(r.mesures.principal.valeur! - 100) < 1e-9)
 })
 
-// --- T2 FC dans la plage, bloc par bloc ---------------------------------------
+// --- T2 FC dans la plage, phase par phase ----------------------------------------
 
-type BlocFc = { bloc: number; role: string | null; compte: boolean; statut: string | null; raison?: string; debut_s?: number; dans_pct?: number; au_dessus_pct?: number; en_dessous_pct?: number }
-const blocsFc = (r: ReturnType<typeof calculer>) => r.details.blocs as BlocFc[]
 // FC : 140 pendant 10 min (avant Z2), 150 jusqu'à 40 min, 190 dans le bloc, 120 au retour au calme.
 const FC_TROIS_PHASES = (s: number) => (s < 600 ? 140 : s < 2400 ? 150 : s < 3000 ? 190 : 120)
-function t2Blocs(blocs: Bloc[], fc: (s: number) => number | null = FC_TROIS_PHASES, d: Decoupage | null = TROIS_PHASES) {
-  return calculer('T2', { ...contexte(entree(60, fc), undefined, { blocs_prescrits: blocs }), decoupage: d })
+const PHASE_EF = { debut_s: 0, fin_s: 2400 }
+const PHASE_BLOC = { debut_s: 2400, fin_s: 3000 }
+function t2Phase(etape: EtapeDeroulee | null, phase: Intervalle, fc: (s: number) => number | null = FC_TROIS_PHASES, fcEntreeZ2: number | null = 147) {
+  return calculer('T2', { ...contexte(entree(60, fc), phase, {}, fcEntreeZ2), etape })
 }
+const det2 = (r: ReturnType<typeof calculer>) => r.details as { role_phase: string; cible: { zone?: string; fc: [number, number] }; au_dessus_pct: number; en_dessous_pct: number; temps_compte_s: number }
+const proche = (a: number, b: number, quoi: string) => assert.ok(Math.abs(a - b) < 1e-9, `${quoi} : ${a} au lieu de ${b}`)
 
-test('T2 : chaque bloc EF et Bloc jugé sur sa zone ; l\'EF commence à l\'entrée en Z2', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, zone_cible: 'Z4' }, { role: 'retour_calme', duree_min: 10, zone_cible: 'Z1' }])
+// Valeurs attendues relevées sur T2 version 2 (jugement bloc par bloc), mêmes séries.
+test('T2 phase EF : jugée dès l\'entrée en Z2, valeurs identiques à la version 2', () => {
+  const r = t2Phase({ bloc: 0, role: 'ef', zone_cible: 'Z2' }, PHASE_EF)
   assert.equal(r.statut, 'evalue')
-  const b = blocsFc(r)
-  assert.deepEqual(b.map(x => [x.bloc, x.role, x.compte, x.statut]), [[0, 'ef', true, 'evalue'], [1, 'bloc', true, 'evalue'], [2, 'retour_calme', false, null]])
-  assert.ok(Math.abs(b[0].debut_s! - 600) <= 60, String(b[0].debut_s))
-  assert.ok(b[0].dans_pct! > 99 && b[1].dans_pct! > 99, JSON.stringify(b))
-  assert.ok(r.mesures.principal.valeur! > 99)
+  assert.equal(r.phase.debut_s, 605)
+  assert.equal(r.phase.fin_s, 2400)
+  proche(r.mesures.principal.valeur!, 99.72222222222223, 'dans')
+  assert.equal(r.mesures.principal.score, r.mesures.principal.valeur)
   assert.equal(r.mesures.principal.reussi, null)
+  proche(det2(r).au_dessus_pct, 0.2777777777777778, 'au-dessus')
+  assert.equal(det2(r).en_dessous_pct, 0)
+  assert.deepEqual(det2(r).cible, { zone: 'Z2', fc: [147, 163] })
+  assert.equal(det2(r).role_phase, 'ef')
 })
 
-test('T2 : une plage de bpm sur le bloc ; part au-dessus et en dessous', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40, fc_cible: [145, 155] }, { role: 'bloc', duree_min: 10, fc_cible: [150, 170] }, { role: 'retour_calme', duree_min: 10 }])
-  const b = blocsFc(r)
-  assert.ok(b[0].dans_pct! > 99)
-  assert.equal(b[1].dans_pct, 0)
-  assert.ok(b[1].au_dessus_pct! > 99) // le point de fin (retour au calme) compte en dessous
-  assert.ok(b[1].en_dessous_pct! < 1)
-  // Valeur : part du temps dans la plage sur l'ensemble des blocs jugés.
-  assert.ok(Math.abs(r.mesures.principal.valeur! - 75) < 2, String(r.mesures.principal.valeur))
+test('T2 phase bloc : toute la phase, sans attente de la Z2, valeurs identiques à la version 2', () => {
+  const z4 = t2Phase({ bloc: 1, role: 'bloc', zone_cible: 'Z4' }, PHASE_BLOC)
+  assert.deepEqual(z4.phase, PHASE_BLOC)
+  proche(z4.mesures.principal.valeur!, 99.17355371900827, 'dans Z4')
+  proche(det2(z4).en_dessous_pct, 0.8264462809917356, 'en dessous') // le point de fin (retour au calme)
+  const bpm = t2Phase({ bloc: 1, role: 'bloc', fc_cible: [150, 170] }, PHASE_BLOC)
+  assert.equal(bpm.mesures.principal.valeur, 0)
+  proche(det2(bpm).au_dessus_pct, 99.17355371900827, 'au-dessus')
+  assert.deepEqual(det2(bpm).cible, { fc: [150, 170] })
 })
 
-test('T2 : un bloc sans cible FC est non évaluable, les autres sont jugés', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', duree_min: 10 }])
-  assert.equal(r.statut, 'evalue')
-  const b = blocsFc(r)
-  assert.equal(b[1].statut, 'non_evaluable')
-  assert.match(b[1].raison!, /aucune cible FC/)
-  assert.ok(r.mesures.principal.valeur! > 99)
-})
-
-test('T2 : une étape à allure cible ne compte pas (jugée par T7)', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', distance_km: 1.5, allure_min_s_km: 285, allure_max_s_km: 295 }, { role: 'retour_calme', duree_min: 10 }])
-  assert.equal(r.statut, 'evalue')
-  assert.deepEqual(blocsFc(r).map(x => [x.compte, x.statut]), [[true, 'evalue'], [false, null], [false, null]])
-})
-
-test('T2 : zone absente des zones de FC → bloc non évaluable', () => {
-  const r = calculer('T2', {
-    ...contexte(entree(60, FC_TROIS_PHASES), undefined, { blocs_prescrits: [{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, zone_cible: 'Z5' }, { role: 'retour_calme', duree_min: 10 }] }),
-    decoupage: TROIS_PHASES,
-    zonesFc: { Z2: [147, 163] },
-  })
-  assert.match(blocsFc(r)[1].raison!, /Z5 absente/)
-})
-
-test('T2 : fractionné, chaque répétition sur sa cible, récupérations non comptées', () => {
-  const d = decoupe(['echauffement', 'bloc', 'recuperation', 'bloc', 'recuperation'], [0, 20, 30, 35, 45, 60])
-  const fc = (s: number) => (s < 1200 ? 130 : (s >= 1800 && s < 2100) || s >= 2700 ? 120 : 190)
-  const r = t2Blocs([{ role: 'echauffement', duree_min: 20 }, { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 10, zone_cible: 'Z4' }, { role: 'recuperation', duree_min: 5 }] }], fc, d)
-  const b = blocsFc(r)
-  assert.deepEqual(b.map(x => x.compte), [false, true])
-  assert.ok(b[1].dans_pct! > 99, JSON.stringify(b))
-})
-
-test('T2 : aucun bloc jugé → non évaluable', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40 }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }])
+test('T2 : phase sans cible FC → non évaluable', () => {
+  const r = t2Phase({ bloc: 1, role: 'bloc', distance_km: [1.5, 1.5] }, PHASE_BLOC)
   assert.equal(r.statut, 'non_evaluable')
   assert.match(r.raison!, /aucune cible FC/)
 })
 
-test('T2 : phases différentes des blocs ou sans blocs → non évaluable', () => {
-  const blocs: Bloc[] = [{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, zone_cible: 'Z4' }, { role: 'retour_calme', duree_min: 10 }]
-  assert.match(t2Blocs(blocs, FC_TROIS_PHASES, decoupe(['ef', 'bloc'], [0, 40, 60])).raison!, /blocs prescrits/)
-  assert.match(t2Blocs([], FC_TROIS_PHASES).raison!, /blocs prescrits/)
+test('T2 : zone absente des zones de FC → non évaluable', () => {
+  const r = calculer('T2', { ...contexte(entree(60, FC_TROIS_PHASES), PHASE_BLOC), etape: { bloc: 1, role: 'bloc', zone_cible: 'Z5' }, zonesFc: { Z2: [147, 163] } })
+  assert.match(r.raison!, /Z5 absente/)
 })
 
-test('T2 : sans FC → bloc non évaluable', () => {
-  const r = t2Blocs([{ role: 'ef', duree_min: 40, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 10, zone_cible: 'Z4' }, { role: 'retour_calme', duree_min: 10 }], () => null)
-  assert.equal(r.statut, 'non_evaluable')
+test('T2 : sans FC, sans Z2 pour une EF, ou sans étape prescrite → non évaluable', () => {
+  assert.equal(t2Phase({ bloc: 1, role: 'bloc', zone_cible: 'Z4' }, PHASE_BLOC, () => null).statut, 'non_evaluable')
+  assert.match(t2Phase({ bloc: 0, role: 'ef', zone_cible: 'Z2' }, PHASE_EF, FC_TROIS_PHASES, null).raison!, /Z2/)
+  assert.match(t2Phase(null, PHASE_BLOC).raison!, /étape prescrite/)
 })
 
 // --- T3 Dérive avant décrochage --------------------------------------------------
@@ -240,6 +213,41 @@ test('T3 : fenêtre de moins de 15 min → calculé, annoté « peut être non r
 
 test('T3 : sans FC → non évaluable', () => {
   assert.equal(calculer('T3', contexte(entree(60, () => null))).statut, 'non_evaluable')
+})
+
+test('T3 : version 2, « Dérive du rendement »', () => {
+  assert.equal(moduleTest('T3')!.version, 2)
+  assert.equal(moduleTest('T3')!.nom, 'Dérive du rendement')
+})
+
+test('T3 sur l\'EF : fenêtre dès l\'entrée en Z2, pente avant le décrochage, rôle indiqué', () => {
+  // Sous la Z2 pendant 5 min, 150 bpm jusqu'à 40 min, 170 ensuite (série du test T4) : décrochage sur la fin.
+  const r = calculer('T3', { ...contexte(entree(60, s => (s < 300 ? 140 : s < 2400 ? 150 : 170))), etape: { bloc: 0, role: 'ef' } })
+  assert.ok(Math.abs(r.phase.debut_s - 300) <= 60, String(r.phase.debut_s))
+  assert.equal(r.details.role_phase, 'ef')
+  assert.equal(r.details.detection_decrochage, true)
+  assert.ok((r.details.duree_utilisee_s as { brut: number }).brut < 2400, JSON.stringify(r.details))
+})
+
+test('T3 sur un bloc : toute la phase est la fenêtre, sans détection de décrochage', () => {
+  // Même FC que l'EF : sous l'entrée en Z2 au début, montée sur la fin.
+  const fc = (s: number) => (s < 600 ? 140 : s < 2400 ? 150 : 170)
+  const r = calculer('T3', { ...contexte(entree(60, fc)), etape: { bloc: 1, role: 'bloc' } })
+  assert.equal(r.statut, 'evalue')
+  assert.deepEqual(r.phase, { debut_s: 0, fin_s: 3600 })
+  assert.equal(r.details.role_phase, 'bloc')
+  assert.equal(r.details.detection_decrochage, false)
+  assert.deepEqual(r.details.duree_utilisee_s, { brut: 3600, ajuste: 3600 })
+  const globale = r.details.derive_globale_pct_h as { brut: number }
+  assert.equal(r.mesures.brut.valeur, globale.brut)
+  assert.ok(r.mesures.brut.valeur! > 0)
+})
+
+test('T3 sur un bloc : la zone Z2 n\'est pas nécessaire ; bloc de moins de 15 min annoté', () => {
+  const r = calculer('T3', { ...contexte(entree(60, () => 170), { debut_s: 1200, fin_s: 1800 }, {}, null), etape: { bloc: 1, role: 'bloc' } })
+  assert.equal(r.statut, 'evalue')
+  assert.equal(r.representatif, 'peut_etre_non')
+  assert.match(r.raison_representatif!, /15 min/)
 })
 
 // --- T4 Décrochage ---------------------------------------------------------------

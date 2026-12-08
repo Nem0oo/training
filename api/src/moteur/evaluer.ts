@@ -4,12 +4,12 @@
 import type { GarminActivity } from '../garmin/client.js'
 import { normaliser, signalCommun, type ParametresCommuns, type Signal } from './signal.js'
 import { decouper, phasePourRole, type Decoupage, type RolePhase, type RoleTest } from './phases.js'
-import { gabarit, type TypeSeance } from './gabarits.js'
+import { gabarit, type CiblePhase, type LigneGabarit, type TypeSeance } from './gabarits.js'
 import { moduleTest } from './registre.js'
 import { MESURE_VIDE, type ContexteTest, type Mesure, type Parametres, type Representatif, type ResultatCalcul } from './types.js'
 import type { Intervalle } from './fenetre.js'
 import type { ParametresDecrochage } from './derive.js'
-import { ciblesAllureParPhase, type Bloc } from './blocs.js'
+import { deroulerEtapes, type Bloc, type EtapeDeroulee } from './blocs.js'
 import { apparierBlocs } from './appariement.js'
 
 export interface SeanceAEvaluer {
@@ -35,7 +35,7 @@ export interface ResultatTest {
   test_id: string
   version: number
   role: RoleTest
-  phase_index: number | null // rang de la phase (T7 : 1 à N), null pour un résultat unique
+  phase_index: number | null // tests par phase : rang de la phase dans l'activité (1 à N) ; null pour un résultat unique
   statut: 'evalue' | 'non_evaluable' | 'non_applicable'
   raison?: string
   phase: Intervalle
@@ -108,30 +108,44 @@ function denivele(alt: number[]): { plus: number; moins: number } {
   return { plus, moins }
 }
 
-// Un résultat par phase qui a une fourchette d'allure, rang 1 à N dans
-// l'ordre des phases. Un seul résultat sans rang si aucune phase n'en a
-// (non applicable) ou si les phases de l'activité ne correspondent pas aux
-// blocs prescrits (non évaluable).
-function parPhaseAllure(
-  blocs: Bloc[] | null, decoupage: Decoupage, duree: number,
+// Mesures d'un résultat vide : brute et ajustée pour les tests qui ont les deux.
+const mesuresVides = (id: string) => (['T3', 'T4', 'T7'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
+
+const ciblePhase = (e: EtapeDeroulee): CiblePhase => (e.allure_s_km ? 'allure' : 'fc')
+
+// Raison d'un test par phase sans phase retenue.
+function aucunePhase(l: LigneGabarit): string {
+  if (l.cible === 'allure') return 'pas de fourchette d\'allure dans la séance'
+  if (l.cible === 'fc') return 'aucune phase EF ou bloc à cible FC'
+  return 'pas de bloc dans la séance'
+}
+
+// Un résultat par phase retenue par la ligne du gabarit (rôle de la phase
+// dans roles_phase, cible de son étape prescrite égale à cible), repéré par
+// le rang de la phase dans l'activité (1 à N). Un seul résultat sans rang si
+// aucune phase n'est retenue (non applicable) ou si les phases de l'activité
+// ne correspondent pas aux blocs prescrits (non évaluable).
+function parPhase(
+  ligne: LigneGabarit, blocs: Bloc[] | null, decoupage: Decoupage, duree: number, mesures: string[],
   commun: Omit<ResultatTest, 'statut' | 'raison' | 'phase' | 'mesures' | 'representatif' | 'raison_representatif' | 'details'>,
-  calculer: (phase: Intervalle, cible: [number, number]) => ResultatCalcul,
+  calculer: (phase: Intervalle, etape: EtapeDeroulee) => ResultatCalcul,
 ): ResultatTest[] {
-  const cibles = ciblesAllureParPhase(blocs)
+  const retenue = (e: EtapeDeroulee) => (!ligne.roles_phase || (e.role !== undefined && ligne.roles_phase.includes(e.role)))
+    && (!ligne.cible || ciblePhase(e) === ligne.cible)
+  const etapes = deroulerEtapes(blocs)
   const seul = (statut: 'non_applicable' | 'non_evaluable', raison: string): ResultatTest[] => [{
     ...commun, statut, raison, phase: { debut_s: 0, fin_s: duree },
-    mesures: { brut: MESURE_VIDE, ajuste: MESURE_VIDE }, representatif: 'oui', details: {},
+    mesures: Object.fromEntries(mesures.map(m => [m, MESURE_VIDE])), representatif: 'oui', details: {},
   }]
-  if (!cibles.some(c => c)) return seul('non_applicable', 'pas de fourchette d\'allure dans la séance')
+  if (!etapes.length) return seul('non_applicable', 'pas de blocs prescrits dans la séance')
+  if (!etapes.some(retenue)) return seul('non_applicable', aucunePhase(ligne))
   if (!apparierBlocs(blocs, decoupage)) {
     return seul('non_evaluable', decoupage.raison ?? 'phases de l\'activité différentes des blocs prescrits')
   }
   const res: ResultatTest[] = []
   decoupage.phases.forEach((p, i) => {
-    const cible = cibles[i]
-    if (!cible) return
-    const phase = { debut_s: p.debut_s, fin_s: p.fin_s }
-    res.push({ ...commun, phase_index: res.length + 1, ...calculer(phase, cible) })
+    if (!retenue(etapes[i])) return
+    res.push({ ...commun, phase_index: i + 1, ...calculer({ debut_s: p.debut_s, fin_s: p.fin_s }, etapes[i]) })
   })
   return res
 }
@@ -153,7 +167,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
     const params: Parametres = { ...p.tests[m.id], ...(seance.parametres_coach?.[m.id] ?? {}) }
     const copie = { communs: p.communs, test: params, decrochage, fc_entree_z2: p.fcEntreeZ2 }
     const commun = { test_id: m.id, version: m.version, role: ligne.role, parametres: copie, phase_index: null }
-    const contexte = (phase: Intervalle, cibleAllure: [number, number] | null = null): ContexteTest => ({
+    const contexte = (phase: Intervalle, etape: EtapeDeroulee | null = null): ContexteTest => ({
       signal,
       phase,
       fcEntreeZ2: p.fcEntreeZ2,
@@ -161,7 +175,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
       decrochage,
       decoupage,
       zonesFc: p.zonesFc,
-      cibleAllure,
+      etape,
       seance: {
         blocs_prescrits: seance.blocs_prescrits,
         duree_prescrite_min: seance.duree_prescrite_min,
@@ -170,9 +184,9 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
         nutrition_realisee_g_h: seance.nutrition_realisee_g_h,
       },
     })
-    if (ligne.role === 'phases_allure') {
-      resultats.push(...parPhaseAllure(seance.blocs_prescrits, decoupage, duree, commun,
-        (phase, cible) => m.calculer(contexte(phase, cible), params)))
+    if (ligne.role === 'chaque_phase') {
+      resultats.push(...parPhase(ligne, seance.blocs_prescrits, decoupage, duree, mesuresVides(m.id), commun,
+        (phase, etape) => m.calculer(contexte(phase, etape), params)))
       continue
     }
     const ph = phasePourRole(decoupage, ligne.role, duree)
@@ -191,7 +205,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
     resultats.push({ ...commun, ...m.calculer(contexte(ph.intervalle), params) })
   }
 
-  const t3 = resultats.find(r => r.test_id === 'T3' && r.statut === 'evalue')
+  const t3 = resultats.find(r => r.test_id === 'T3' && r.role === 'partie_ef' && r.statut === 'evalue')
   const dist = activite.summary.total_distance_km
   const { plus, moins } = denivele(signal.altitude)
   const contexte: ContexteSeance = {

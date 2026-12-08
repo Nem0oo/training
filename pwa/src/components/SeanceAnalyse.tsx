@@ -64,7 +64,7 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
   const decale = (k: number) => setVue(vue[0] + (vue[1] - vue[0]) * k, vue[1] + (vue[1] - vue[0]) * k)
 
   const t4 = resultats.find(r => r.test_id === 'T4' && r.statut === 'evalue')
-  const t3 = resultats.find(r => r.test_id === 'T3' && r.statut === 'evalue')
+  const t3 = resultats.find(r => r.test_id === 'T3' && r.phase_index == null && r.statut === 'evalue')
   const t2 = resultats.find(r => r.test_id === 'T2')
   const fenetre = ((t4 ?? t3)?.details.fenetre as { debut_s: number; fin_s: number } | undefined) ?? null
   const zones = (t4?.details.decrochage ?? {}) as { brut?: Zone; ajuste?: Zone }
@@ -81,14 +81,18 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
   const axeFc: Axe = { lo: fcLo, hi: fcHi, couleur: COULEURS.fc, format: v => String(Math.round(v)) }
   const [alLo, alHi] = etendueRobuste(detail.allure_s_km)
   const axeAllure: Axe = { lo: alLo, hi: alHi, inverse: true, couleur: COULEURS.allure, format: allure }
-  // Cibles FC de T2 : bornes de chaque bloc jugé sur son temps jugé ; anciens
-  // résultats : FC max sur toute la séance.
+  // Cibles FC de T2 : bornes de chaque phase jugée sur son temps jugé (un
+  // résultat par phase) ; anciens résultats : bornes de chaque bloc du détail
+  // (version 2), ou FC max sur toute la séance (version 1).
+  const phasesT2 = resultats.filter(r => r.test_id === 'T2' && r.phase_index != null && r.statut === 'evalue')
   const blocsT2 = (t2?.details.blocs as BlocFcT2[] | undefined) ?? []
   const fcMax = t2?.parametres.test.fc_max
-  const bornesFc: { x0: number; x1: number; y: number }[] = blocsT2.length
-    ? blocsT2.flatMap(b => b.statut === 'evalue' && b.cibles
-      ? b.cibles.flatMap(c => c.fc.map(y => ({ x0: b.debut_s!, x1: b.fin_s!, y }))) : [])
-    : fcMax != null ? [{ x0: 0, x1: total, y: fcMax }] : []
+  const bornesFc: { x0: number; x1: number; y: number }[] = phasesT2.length
+    ? phasesT2.flatMap(r => (r.details.cible as CibleFc).fc.map(y => ({ x0: r.phase.debut_s, x1: r.phase.fin_s, y })))
+    : blocsT2.length
+      ? blocsT2.flatMap(b => b.statut === 'evalue' && b.cibles
+        ? b.cibles.flatMap(c => c.fc.map(y => ({ x0: b.debut_s!, x1: b.fin_s!, y }))) : [])
+      : fcMax != null ? [{ x0: 0, x1: total, y: fcMax }] : []
   const segFc: Segment[] = bornesFc
     .filter(s => s.y > fcLo && s.y < fcHi)
     .map(s => ({ x0: s.x0, x1: s.x1, y0: s.y, y1: s.y, axe: 'G', couleur: COULEURS.fc, tirets: '6 4' }))
@@ -127,7 +131,7 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
         <GraphiqueTemps t={detail.t} vue={vue} setVue={setVue} hauteur={200} axeG={axeFc} axeD={axeAllure}
           bandes={horsFenetre} segments={segFc} reperes={reperes}
           series={[{ y: detail.allure_s_km, axe: 'D', couleur: COULEURS.allure, epaisseur: 1.2 }, { y: detail.fc, axe: 'G', couleur: COULEURS.fc }]} />
-        {legende([[COULEURS.fc, 'FC'], [COULEURS.allure, 'Allure'], ...(segFc.length ? [[COULEURS.fc, blocsT2.length ? 'Cible FC des blocs (T2)' : 'FC max (T2)', true] as [string, string, boolean]] : [])])}
+        {legende([[COULEURS.fc, 'FC'], [COULEURS.allure, 'Allure'], ...(segFc.length ? [[COULEURS.fc, phasesT2.length || blocsT2.length ? 'Cible FC des phases (T2)' : 'FC max (T2)', true] as [string, string, boolean]] : [])])}
       </div>
       <div>
         <p className="text-xs font-medium text-slate-400 mb-1 px-1">Rendement : battements par km (plus bas = mieux)</p>
@@ -177,16 +181,17 @@ interface BlocFcT2 {
   compte: boolean
   statut: 'evalue' | 'non_evaluable' | null
   raison?: string
-  cibles?: { zone?: string; fc: [number, number] }[]
+  cibles?: CibleFc[]
   debut_s?: number
   fin_s?: number
   dans_pct?: number
   au_dessus_pct?: number
   en_dessous_pct?: number
 }
-const cible = (c: { zone?: string; fc: [number, number] }) => `${c.zone ? `${c.zone} : ` : ''}${c.fc[0]}–${c.fc[1]}`
+interface CibleFc { zone?: string; fc: [number, number] }
+const cible = (c: CibleFc) => `${c.zone ? `${c.zone} : ` : ''}${c.fc[0]}–${c.fc[1]}`
 
-// Anciens résultats (T2 version 1, T8) : une seule plage sur la phase.
+// Une seule plage sur la phase (T2 phase par phase, T2 version 1, T8 retiré).
 function plageUnique(r: ResultatTest) {
   const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
   const p = r.mesures.principal
@@ -210,6 +215,9 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
       }))
     }
     case 'T2': {
+      // Un résultat par phase : la cible de la phase et la part du temps jugé.
+      const c = r.details.cible as CibleFc | undefined
+      if (c) return plageUnique(r).map(v => ({ ...v, texte: `${cible(c)} bpm : ${v.texte}` }))
       const blocs = r.details.blocs as BlocFcT2[] | undefined
       if (blocs) return blocs.map(b => ({
         label: `${b.bloc + 1}. ${b.role ? LIBELLES_PHASE[b.role] : 'Bloc'}${b.cibles?.length ? ` (${b.cibles.map(cible).join(', ')})` : ''}`,
@@ -247,11 +255,18 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
   }
 }
 
-function LigneTest({ r }: { r: ResultatTest }) {
+// Résultat par phase : « phase n » (rang dans l'activité) et le rôle de la phase.
+function titrePhase(r: ResultatTest, phases: { role: string | null }[]): string {
+  if (r.phase_index == null) return ''
+  const role = phases[r.phase_index - 1]?.role
+  return `, phase ${r.phase_index}${role ? ` (${LIBELLES_PHASE[role]})` : ''}`
+}
+
+function LigneTest({ r, phases }: { r: ResultatTest; phases: { role: string | null }[] }) {
   return (
     <div className="px-4 py-3 space-y-1">
       <div className="text-sm text-slate-100">
-        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}{r.phase_index != null && `, bloc ${r.phase_index}`}
+        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}{titrePhase(r, phases)}
       </div>
       {r.statut === 'evalue' ? (
         valeurs(r).map((v, i) => (
@@ -347,7 +362,7 @@ export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string
           <div className="bg-slate-800 rounded-xl overflow-hidden divide-y divide-slate-700/50">
             {calcul.resultats.length === 0
               ? <p className="px-4 py-3 text-sm text-slate-500">Aucun test pour ce type de séance.</p>
-              : calcul.resultats.map(r => <LigneTest key={`${r.test_id}-${r.phase_index ?? 0}`} r={r} />)}
+              : calcul.resultats.map(r => <LigneTest key={`${r.test_id}-${r.role}-${r.phase_index ?? 0}`} r={r} phases={calcul.decoupage.phases} />)}
           </div>
         </>
       )}

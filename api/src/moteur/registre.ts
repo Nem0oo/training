@@ -20,8 +20,6 @@ export const REGISTRE: (ModuleTest | TestNonImplemente)[] = [
   nonImplemente('T5', 'Foulée'),
   T6,
   T7,
-  nonImplemente('T8', 'FC dans la plage du bloc (retiré, remplacé par T2)'),
-  nonImplemente('T9', 'Dérive de la FC dans le bloc'),
   nonImplemente('T10', 'Régularité des répétitions'),
   nonImplemente('T11', 'Récupération'),
   nonImplemente('T12', 'Échauffement et retour au calme'),
@@ -39,4 +37,14 @@ export function moduleTest(id: string): ModuleTest | undefined {
 
 export function parametresParDefaut(m: ModuleTest): Parametres {
   return Object.fromEntries(m.parametres.map(p => [p.cle, p.defaut]))
+}
+
+// Tests retirés : leur identifiant n'est pas réutilisé ; le nom sert à relire
+// leurs anciens résultats.
+export const RETIRES: Record<string, string> = {
+  T8: 'FC dans la plage du bloc (retiré, fusionné dans T2)',
+}
+
+export function nomTest(id: string): string | undefined {
+  return REGISTRE.find(t => t.id === id)?.nom ?? RETIRES[id]
 }

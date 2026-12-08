@@ -23,7 +23,7 @@ export const T4: ModuleTest = {
         duree_min_s: params.duree_min_depassement_min != null ? params.duree_min_depassement_min * 60 : ctx.decrochage.duree_min_s,
       },
     }
-    const a = analyseRendement(c, ctx.fcEntreeZ2)
+    const a = analyseRendement(c, { debut: 'entree_z2', fcEntreeZ2: ctx.fcEntreeZ2, decrochage: true })
     if (!a.brut && !a.ajuste) return nonEvaluable(a.fenetre, 'fenêtre de 2 min ou moins, ou rendement indisponible (FC ou allure manquantes)', [...VERSIONS])
 
     const mesures: Record<string, Mesure> = {}

@@ -147,12 +147,6 @@ export function deroulerEtapes(blocs: Bloc[] | null | undefined): EtapeDeroulee[
   return (blocs ?? []).flatMap((b, i) => derouler(b, i, undefined))
 }
 
-// Fourchette d'allure [min, max] de chaque phase, dans l'ordre des phases ;
-// null pour une phase sans allure cible.
-export function ciblesAllureParPhase(blocs: Bloc[] | null | undefined): ([number, number] | null)[] {
-  return deroulerEtapes(blocs).map(e => e.allure_s_km ?? null)
-}
-
 // Phases de la séance : une par étape de montre, dans l'ordre. null si une
 // étape n'a pas de rôle (ou sans blocs) : le coach les saisit alors à la main.
 export function phasesDepuisBlocs(blocs: Bloc[] | null | undefined): RolePhase[] | null {

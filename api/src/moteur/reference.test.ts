@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import { PARAMETRES_COMMUNS_DEFAUT, signalCommun, type Entree } from './signal.js'
 import { fenetreAnalysee } from './fenetre.js'
 import { derive, PARAMETRES_DECROCHAGE_DEFAUT } from './derive.js'
+import { moduleTest, parametresParDefaut, type ContexteTest } from './registre.js'
 
 interface ActiviteLabo {
   id: number
@@ -62,4 +63,29 @@ test('Simulée EF 2 h : décrochage en ajustée à 89,7 min pendant 30,3 min, d�
   proche(d.debut_s / 60, 89.7, 0.5, 'début du décrochage (min)')
   proche(d.duree_s / 60, 30.3, 0.5, 'durée du décrochage (min)')
   proche(ajuste!.avantDecrochage!.penteParHeurePct, 5.2, 0.3, 'dérive avant décrochage')
+})
+
+// Bloc de 31 min de la SL du 10 août (finish à ~4:25/km), bornes lues sur
+// l'allure de la fixture : 6 890 s à 8 770 s. T3 sur un bloc : toute la phase,
+// sans détection de décrochage.
+test('SL 25 km, 10 août, bloc de 31 min : T3 ≈ 14 %/h en allure brute', () => {
+  const a = ACTIVITES.find(x => x.id === 23919661354)!
+  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, PARAMETRES_COMMUNS_DEFAUT)
+  const ctx: ContexteTest = {
+    signal: s,
+    phase: { debut_s: 6890, fin_s: 8770 },
+    fcEntreeZ2: 147,
+    communs: PARAMETRES_COMMUNS_DEFAUT,
+    decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
+    seance: { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null },
+    decoupage: null,
+    zonesFc: {},
+    etape: { bloc: 1, role: 'bloc' },
+  }
+  const m = moduleTest('T3')!
+  const r = m.calculer(ctx, parametresParDefaut(m))
+  assert.equal(r.statut, 'evalue')
+  assert.deepEqual(r.phase, { debut_s: 6890, fin_s: 8770 })
+  assert.equal(r.details.detection_decrochage, false)
+  proche(r.mesures.brut.valeur!, 14, 0.5, 'dérive brute du bloc')
 })

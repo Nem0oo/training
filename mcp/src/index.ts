@@ -39,7 +39,7 @@ const valeur = z.union([
 const etapeFeuille = z.object({
   role: rolePhase.optional(),
   libelle: z.string().optional(),
-  zone_cible: zoneCible.describe("Cible FC en zone (bornes de la table des zones de FC). T2 juge la FC des étapes EF et Bloc sur leur cible ; une étape EF ou Bloc sans cible FC est non évaluable").optional(),
+  zone_cible: zoneCible.describe("Cible FC en zone (bornes de la table des zones de FC). T2 juge la FC de chaque phase EF ou Bloc sur sa cible ; une phase EF ou Bloc sans cible FC ni allure est non évaluable").optional(),
   fc_cible: z.tuple([z.number().min(0), z.number().positive()]).refine(([a, b]) => a <= b, 'plage [bas, haut] avec bas ≤ haut')
     .describe("Cible FC en bpm, plage [bas, haut], à la place de zone_cible (pas les deux). Ex : [165, 175], ou [0, 163] pour un plafond seul").optional(),
   allure_min_s_km: z.number().min(150).max(900).describe("Fourchette d'allure visée, borne la plus rapide, en secondes par km (295 = 4'55/km). Avec allure_max_s_km, les deux ou aucun. Une étape vise une allure ou une FC (zone_cible, fc_cible), pas les deux. Héritée par les étapes du bloc qui n'ont pas leur propre rôle. Jugée par T7").optional(),
@@ -187,7 +187,7 @@ server.addTool({
 
 server.addTool({
   name: 'get_resultats_tests',
-  description: "Résultats des tests de séance (calcul courant validé), pour une séance ou une période : par test, identifiant, nom, version, statut (evalue, non_evaluable avec raison, non_applicable), mesures (valeur, score, réussi ; « brut » et « ajuste » pour T3, T4 et T7), annotation « représentatif » avec sa raison, paramètres utilisés et date de calcul ; T7 (allure tenue) donne un résultat par phase à allure cible, avec son rang phase_index (1 à N) et son intervalle ; phase_index est null pour les autres tests ; plus les valeurs de contexte de la séance (durée, distance, FC et allure moyennes, dénivelé positif et négatif, température, dérive globale). Aucun score global ni décision : c'est au conseil de classe de juger. Sans filtre : toutes les séances calculées.",
+  description: "Résultats des tests de séance (calcul courant validé), pour une séance ou une période : par test, identifiant, nom, version, statut (evalue, non_evaluable avec raison, non_applicable), mesures (valeur, score, réussi ; « brut » et « ajuste » pour T3, T4 et T7), annotation « représentatif » avec sa raison, paramètres utilisés et date de calcul ; les tests jugés phase par phase donnent un résultat par phase avec phase_index, le rang de la phase dans l’activité (1 à N), et son intervalle : T2 (FC dans la plage) sur chaque phase EF ou Bloc à cible FC, T7 (allure tenue) sur chaque phase à cible allure, T3 (dérive du rendement) sur chaque bloc en plus de la partie EF ; phase_index est null pour un résultat unique ; T8 est retiré (fusionné dans T2), ses anciens résultats restent lisibles ; plus les valeurs de contexte de la séance (durée, distance, FC et allure moyennes, dénivelé positif et négatif, température, dérive globale). Aucun score global ni décision : c'est au conseil de classe de juger. Sans filtre : toutes les séances calculées.",
   parameters: z.object({
     seance_id: z.string().describe('Id (UUID) de la séance').optional(),
     from: z.string().describe('Date de début ISO (YYYY-MM-DD)').optional(),

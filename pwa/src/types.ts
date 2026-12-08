@@ -115,7 +115,7 @@ export interface ResultatTest {
   nom: string
   version: number
   role: string
-  phase_index: number | null // rang de la phase (T7 : un résultat par phase), sinon null
+  phase_index: number | null // tests par phase (T2, T3 sur les blocs, T7) : rang de la phase dans l'activité, sinon null
   statut: 'evalue' | 'non_evaluable' | 'non_applicable'
   raison: string | null
   phase: { debut_s: number; fin_s: number }
