@@ -1,34 +1,46 @@
 // Gabarit par type de séance (section 5, niveau 2) : quels tests, sur quel
-// rôle de phase. Les bornes par défaut sont celles des paramètres des tests ;
-// le coach les change par séance. Une séance taguée « reprise » n'est pas jugée.
-import type { RoleTest } from './phases.js'
+// rôle de phase. Un test réalisable sur la séance est gardé, le coach juge de
+// son intérêt. Les bornes par défaut sont celles des paramètres des tests ; le
+// coach les change par séance. Une séance taguée « reprise » n'est pas jugée.
+import type { RolePhase, RoleTest } from './phases.js'
 
 export const TYPES_SEANCE = ['endurance', 'fractionne', 'cotes', 'recuperation', 'competition', 'autre'] as const
 export type TypeSeance = typeof TYPES_SEANCE[number]
 
+// Cible d'une phase : « allure » si son étape prescrite a une fourchette
+// d'allure, sinon « fc ».
+export type CiblePhase = 'fc' | 'allure'
+
 export interface LigneGabarit {
   test: string
   role: RoleTest
+  cible?: CiblePhase         // chaque_phase : seulement les phases de cette cible
+  roles_phase?: RolePhase[]  // chaque_phase : seulement les phases de ces rôles
 }
 
 const T1: LigneGabarit = { test: 'T1', role: 'bloc_ou_entiere' }
-// T7 juge chaque phase qui a une fourchette d'allure, quel que soit le type.
-const T7: LigneGabarit = { test: 'T7', role: 'phases_allure' }
+// Une cible par phase : T2 juge les phases EF et bloc à cible FC, T7 toute
+// phase à cible allure.
+const T2: LigneGabarit = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_phase: ['ef', 'bloc'] }
+const T7: LigneGabarit = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
+// Dérive du rendement sur chaque bloc, quelle que soit sa cible.
+const T3_BLOCS: LigneGabarit = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }
 
 export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
   endurance: [
     T1,
-    { test: 'T2', role: 'entiere' },
+    T2,
     { test: 'T3', role: 'partie_ef' },
     { test: 'T4', role: 'partie_ef' },
     { test: 'T6', role: 'entiere' },
     T7,
+    T3_BLOCS,
   ],
-  fractionne: [T1, { test: 'T2', role: 'entiere' }, T7],
-  cotes: [T1, T7],
-  recuperation: [T1, T7],
-  competition: [T1, { test: 'T6', role: 'entiere' }, T7],
-  autre: [T1, T7],
+  fractionne: [T1, T2, T7, T3_BLOCS],
+  cotes: [T1, T2, T7, T3_BLOCS],
+  recuperation: [T1, T2, T7, T3_BLOCS],
+  competition: [T1, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS],
+  autre: [T1, T2, T7, T3_BLOCS],
 }
 
 export const TAG_SANS_TEST = 'reprise'

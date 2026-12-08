@@ -6,7 +6,7 @@ import { v4 as uuidv4 } from 'uuid'
 import db from '../db.js'
 import { fetchGarminActivity, type GarminActivity } from '../garmin/client.js'
 import { evaluerSeance, type SeanceAEvaluer } from '../moteur/evaluer.js'
-import { REGISTRE } from '../moteur/registre.js'
+import { nomTest } from '../moteur/registre.js'
 import type { TypeSeance } from '../moteur/gabarits.js'
 import { fcEntreeZ2, lireParametres, zonesFc } from './parametres.js'
 
@@ -53,12 +53,11 @@ export function enregistrerCalcul(seanceId: string, activite: GarminActivity, va
   return id
 }
 
-const NOMS = new Map(REGISTRE.map(t => [t.id, t.nom]))
 
 function lireCalcul(c: Ligne, avecDetail: boolean) {
   const resultats = (db.prepare('SELECT * FROM resultats_tests WHERE calcul_id = ? ORDER BY ordre').all(c.id) as Ligne[]).map(r => ({
     test_id: r.test_id,
-    nom: NOMS.get(r.test_id as string) ?? r.test_id,
+    nom: nomTest(r.test_id as string) ?? r.test_id,
     version: r.version,
     role: r.role,
     phase_index: r.phase_index ?? null,

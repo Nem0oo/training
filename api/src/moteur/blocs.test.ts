@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ciblesAllureParPhase, deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
+import { deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
 
 // Échauffement 15' EF puis 3 × (20" rapide, 40" lent), bloc 20' Z3, retour au calme 10'.
 const SEANCE: Bloc[] = [
@@ -153,13 +153,4 @@ test('étapes déroulées : cibles FC et allure, allure héritée sauf par une �
     { bloc: 2, role: 'bloc', duree_min: [0.5, 0.5], allure_s_km: [280, 290] },
     { bloc: 2, role: 'recuperation', duree_min: [0.5, 0.5] },
   ])
-})
-
-test('cible d\'allure de chaque phase, dans l\'ordre des phases', () => {
-  const blocs: Bloc[] = [
-    { role: 'echauffement', duree_min: 10 },
-    { role: 'bloc', repetitions: 2, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation', duree_min: 0.5 }] },
-  ]
-  assert.deepEqual(ciblesAllureParPhase(blocs), [null, [280, 290], null, [280, 290], null])
-  assert.deepEqual(ciblesAllureParPhase(null), [])
 })

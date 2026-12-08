@@ -29,7 +29,7 @@ function t7(e: Entree, phase: Intervalle, cible: [number, number] | null, commun
     seance: { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null },
     decoupage: null,
     zonesFc: {},
-    cibleAllure: cible,
+    etape: cible ? { bloc: 0, role: 'bloc', allure_s_km: cible } : null,
   }
   return moduleTest('T7')!.calculer(ctx, {})
 }

@@ -127,13 +127,18 @@ test('rôles inconnus : seule « entière » reste calculable ; une phase unique
 
 test('gabarits : chaque type a ses tests et leur rôle ; « reprise » n’a aucun test', () => {
   assert.deepEqual([...TYPES_SEANCE], ['endurance', 'fractionne', 'cotes', 'recuperation', 'competition', 'autre'])
+  const T2 = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_phase: ['ef', 'bloc'] }
+  const T7 = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
+  const T3_BLOCS = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }
   assert.deepEqual(gabarit('endurance', []), [
-    { test: 'T1', role: 'bloc_ou_entiere' }, { test: 'T2', role: 'entiere' }, { test: 'T3', role: 'partie_ef' },
-    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, { test: 'T7', role: 'phases_allure' },
+    { test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T3', role: 'partie_ef' },
+    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS,
   ])
-  assert.deepEqual(gabarit('fractionne', []).map(g => g.test), ['T1', 'T2', 'T7'])
-  assert.deepEqual(gabarit('competition', []).map(g => g.test), ['T1', 'T6', 'T7'])
-  for (const t of ['cotes', 'recuperation', 'autre'] as const) assert.deepEqual(gabarit(t, []).map(g => g.test), ['T1', 'T7'])
+  // Un test réalisable sur la séance est gardé : le coach juge de son intérêt.
+  assert.deepEqual(gabarit('competition', []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS])
+  for (const t of ['fractionne', 'cotes', 'recuperation', 'autre'] as const) {
+    assert.deepEqual(gabarit(t, []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, T7, T3_BLOCS], t)
+  }
   for (const t of TYPES_SEANCE) assert.deepEqual(gabarit(t, ['reprise']), [], t)
   assert.deepEqual(gabarit('endurance', ['Reprise']), [])
   const ids = new Set(REGISTRE.map(t => t.id))
