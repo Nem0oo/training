@@ -8,7 +8,7 @@ test('le registre liste T1 à T13 dans l\'ordre, sans doublon', () => {
 
 test('premier lot implémenté, les autres déclarés « non implémenté »', () => {
   const implementes = REGISTRE.filter(estImplemente).map(t => t.id)
-  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6', 'T8'])
+  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6'])
   for (const t of REGISTRE) assert.ok(t.nom.length > 0, t.id)
 })
 
@@ -28,8 +28,7 @@ test('chaque test implémenté a une version, un mode de score et des paramètre
 test('valeurs par défaut de la section 7', () => {
   const defauts = (id: string) => Object.fromEntries(moduleTest(id)!.parametres.map(p => [p.cle, p.defaut]))
   assert.deepEqual(defauts('T1'), { delta_min_pct: 95, delta_max_pct: 105 })
-  assert.deepEqual(defauts('T2'), { fc_min: 0, fc_max: 163 })
-  assert.deepEqual(defauts('T8'), { fc_min: 0, fc_max: 163 })
+  assert.deepEqual(defauts('T2'), {})
   assert.deepEqual(defauts('T3'), { duree_min_utile_min: 15, limite_derive_pct_h: null })
   assert.deepEqual(defauts('T4'), { marge_pct: 3, duree_min_depassement_min: 5 })
   assert.deepEqual(defauts('T6'), { duree_min_application_min: 0, tolerance_g_h: null })

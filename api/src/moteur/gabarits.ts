@@ -16,13 +16,12 @@ const T1: LigneGabarit = { test: 'T1', role: 'bloc_ou_entiere' }
 export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
   endurance: [
     T1,
-    { test: 'T2', role: 'partie_ef' },
+    { test: 'T2', role: 'entiere' },
     { test: 'T3', role: 'partie_ef' },
     { test: 'T4', role: 'partie_ef' },
     { test: 'T6', role: 'entiere' },
-    { test: 'T8', role: 'bloc' },
   ],
-  fractionne: [T1, { test: 'T8', role: 'bloc' }],
+  fractionne: [T1, { test: 'T2', role: 'entiere' }],
   cotes: [T1],
   recuperation: [T1],
   competition: [T1, { test: 'T6', role: 'entiere' }],

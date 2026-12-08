@@ -1,4 +1,5 @@
-import { deroulerEtapes, phasesDepuisBlocs, type EtapeDeroulee } from './blocs.js'
+import { apparierBlocs } from './appariement.js'
+import type { EtapeDeroulee } from './blocs.js'
 import type { RolePhase } from './phases.js'
 import type { Signal } from './signal.js'
 import type { Intervalle } from './fenetre.js'
@@ -75,16 +76,12 @@ function jugerBloc(ctx: ContexteTest, index: number, role: RolePhase | null, eta
 
 // Blocs jugés un par un ; null si les phases ne correspondent pas aux blocs.
 function parBloc(ctx: ContexteTest, bas: number, haut: number): ResultatCalcul | null {
-  const { decoupage } = ctx
   const blocs = ctx.seance.blocs_prescrits
-  const roles = phasesDepuisBlocs(blocs)
-  if (!decoupage?.conforme || !roles || roles.length !== decoupage.phases.length) return null
-  if (roles.some((r, i) => decoupage.phases[i].role !== r)) return null
-  const etapes = deroulerEtapes(blocs)
+  const parBlocs = apparierBlocs(blocs, ctx.decoupage)
+  if (!parBlocs) return null
   const juges: BlocJuge[] = []
-  for (let b = 0; b < blocs!.length; b++) {
-    const siennes = etapes.map((etape, i) => ({ etape, phase: decoupage.phases[i] as Intervalle })).filter(e => e.etape.bloc === b)
-    const j = jugerBloc(ctx, b, blocs![b].role ?? null, siennes, bas, haut)
+  for (let b = 0; b < parBlocs.length; b++) {
+    const j = jugerBloc(ctx, b, blocs![b].role ?? null, parBlocs[b], bas, haut)
     if (typeof j === 'string') return nonEvaluable(ctx.phase, j)
     juges.push(j)
   }

@@ -3,7 +3,9 @@ import { ROLES_PHASE, type RolePhase } from './phases.js'
 // Blocs prescrits d'une séance, écrits par le coach : la structure de la
 // séance telle qu'elle est poussée sur la montre. Un bloc est soit une étape
 // (durée et/ou distance), soit un groupe d'étapes (etapes) ; `repetitions` le
-// répète. Durée et distance sont une valeur fixe ou une plage [bas, haut].
+// répète. Durée, distance et allure cible (s/km) sont une valeur fixe ou une
+// plage [bas, haut] ; la cible FC est une zone (zone_cible) ou une plage de bpm
+// (fc_cible), pas les deux.
 // Le rôle d'une étape est le sien, sinon celui du bloc qui la contient.
 // Les anciens blocs (zone + durée, sans rôle) restent valides mais ne donnent
 // aucune phase.
@@ -13,6 +15,8 @@ export interface Bloc {
   role?: RolePhase
   libelle?: string
   zone_cible?: string
+  fc_cible?: [number, number]
+  allure_cible_s_km?: Valeur
   duree_min?: Valeur
   distance_km?: Valeur
   repetitions?: number
@@ -26,6 +30,9 @@ export interface EtapeDeroulee {
   role?: RolePhase
   duree_min?: [number, number]
   distance_km?: [number, number]
+  zone_cible?: string
+  fc_cible?: [number, number]
+  allure_cible_s_km?: [number, number]
 }
 
 const ZONES = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
@@ -59,6 +66,9 @@ function validerBloc(v: unknown, profondeur: number): string | null {
   if (b.zone_cible !== undefined && !ZONES.includes(b.zone_cible as string)) return `zone_cible invalide : ${b.zone_cible}`
   if (b.duree_min !== undefined && !valeurValide(b.duree_min)) return 'duree_min doit être un nombre > 0 ou une plage [bas, haut]'
   if (b.distance_km !== undefined && !valeurValide(b.distance_km)) return 'distance_km doit être un nombre > 0 ou une plage [bas, haut]'
+  if (b.fc_cible !== undefined && !(Array.isArray(b.fc_cible) && valeurValide(b.fc_cible))) return 'fc_cible doit être une plage [bas, haut] en bpm'
+  if (b.fc_cible !== undefined && b.zone_cible !== undefined) return 'un bloc a une zone_cible ou fc_cible, pas les deux'
+  if (b.allure_cible_s_km !== undefined && !valeurValide(b.allure_cible_s_km)) return 'allure_cible_s_km doit être un nombre > 0 ou une plage [bas, haut] (s/km)'
   if (b.repetitions !== undefined && (!Number.isInteger(b.repetitions) || (b.repetitions as number) < 1 || (b.repetitions as number) > REPETITIONS_MAX)) {
     return `repetitions doit être un entier entre 1 et ${REPETITIONS_MAX}`
   }
@@ -98,6 +108,10 @@ function derouler(b: Bloc, index: number, herite: RolePhase | undefined): EtapeD
     const distance = plage(b.distance_km)
     if (duree) etape.duree_min = duree
     if (distance) etape.distance_km = distance
+    if (b.zone_cible !== undefined) etape.zone_cible = b.zone_cible
+    if (b.fc_cible !== undefined) etape.fc_cible = [b.fc_cible[0], b.fc_cible[1]]
+    const allure = plage(b.allure_cible_s_km)
+    if (allure) etape.allure_cible_s_km = allure
     une = [etape]
   }
   return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()

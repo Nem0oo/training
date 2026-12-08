@@ -1,7 +1,7 @@
 // Registre central des tests de séance. Ajouter un test = écrire son module
 // (voir types.ts) et le mettre à sa place dans cette liste.
 import { T1 } from './t1-duree.js'
-import { T2, T8 } from './t2-fc-plage.js'
+import { T2 } from './t2-fc-plage.js'
 import { T3 } from './t3-derive.js'
 import { T4 } from './t4-decrochage.js'
 import { T6 } from './t6-nutrition.js'
@@ -19,7 +19,7 @@ export const REGISTRE: (ModuleTest | TestNonImplemente)[] = [
   nonImplemente('T5', 'Foulée'),
   T6,
   nonImplemente('T7', 'Allure tenue'),
-  T8,
+  nonImplemente('T8', 'FC dans la plage du bloc (retiré, remplacé par T2)'),
   nonImplemente('T9', 'Dérive de la FC dans le bloc'),
   nonImplemente('T10', 'Régularité des répétitions'),
   nonImplemente('T11', 'Récupération'),
