@@ -89,3 +89,19 @@ test('SL 25 km, 10 août, bloc de 31 min : T3 ≈ 14 %/h en allure brute', () =>
   assert.equal(r.details.detection_decrochage, false)
   proche(r.mesures.brut.valeur!, 14, 0.5, 'dérive brute du bloc')
 })
+
+// Relief du même bloc : montée, descente puis montée à allure brute constante ;
+// le rendement ajusté suit le relief (dérive ajustée ≈ 50 %/h).
+test('SL 25 km, 10 août, bloc de 31 min : relief de la fenêtre dans les détails de T3', () => {
+  const a = ACTIVITES.find(x => x.id === 23919661354)!
+  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, PARAMETRES_COMMUNS_DEFAUT)
+  const ctx: ContexteTest = {
+    signal: s, phase: { debut_s: 6890, fin_s: 8770 }, fcEntreeZ2: 147, communs: PARAMETRES_COMMUNS_DEFAUT, decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
+    seance: { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null },
+    decoupage: null, zonesFc: {}, etape: { bloc: 1, role: 'bloc' },
+  }
+  const m = moduleTest('T3')!
+  const relief = m.calculer(ctx, parametresParDefaut(m)).details.relief as { denivele_positif_m: number; denivele_negatif_m: number; pente_min_pct: number; pente_max_pct: number }
+  assert.ok(relief.denivele_positif_m > 20 && relief.denivele_negatif_m > 10, JSON.stringify(relief))
+  assert.ok(relief.pente_max_pct > 2.5 && relief.pente_min_pct < -1.5, JSON.stringify(relief))
+})

@@ -1,5 +1,26 @@
 import { analyseRendement, VERSIONS } from './rendement.js'
 import { nonEvaluable, type Mesure, type ModuleTest } from './types.js'
+import { denivele, type Signal } from './signal.js'
+import type { Intervalle } from './fenetre.js'
+
+// Relief de la fenêtre, pour lire la dérive ajustée : dénivelés (m) et pentes
+// extrêmes (%, pente lissée du signal).
+function relief(s: Signal, f: Intervalle) {
+  const alt: number[] = []
+  const pentes: number[] = []
+  for (let i = 0; i < s.t.length; i++) {
+    if (s.t[i] < f.debut_s || s.t[i] > f.fin_s) continue
+    alt.push(s.altitude[i])
+    if (Number.isFinite(s.pente[i])) pentes.push(s.pente[i] * 100)
+  }
+  const { plus, moins } = denivele(alt)
+  return {
+    denivele_positif_m: plus,
+    denivele_negatif_m: moins,
+    pente_min_pct: pentes.length ? Math.min(...pentes) : null,
+    pente_max_pct: pentes.length ? Math.max(...pentes) : null,
+  }
+}
 
 // T3 Dérive du rendement (section 8), en allure brute et en allure ajustée,
 // chacune avec son score. Selon le rôle de la phase :
@@ -12,6 +33,8 @@ export const T3: ModuleTest = {
   nom: 'Dérive du rendement',
   version: 2,
   mode: 'borne_haute',
+  // La pente demande une fenêtre de plus de 2 min (derive.ts).
+  duree_min_calcul_s: 120,
   parametres: [
     // Propriété du calcul (points indépendants après lissage), pas un réglage du coach.
     { cle: 'duree_min_utile_min', libelle: 'Durée minimale utile de la fenêtre', unite: 'min', defaut: 15, min: 1, max: 120, coach: false },
@@ -50,6 +73,7 @@ export const T3: ModuleTest = {
         role_phase: ctx.etape?.role ?? 'partie_ef',
         detection_decrochage: !bloc,
         fenetre: a.fenetre,
+        relief: relief(ctx.signal, a.fenetre),
         duree_utilisee_s: dureesUtilisees,
         derive_globale_pct_h: { brut: a.brut?.penteParHeurePct ?? null, ajuste: a.ajuste?.penteParHeurePct ?? null },
         variation_globale_pct: { brut: a.brut?.variationPct ?? null, ajuste: a.ajuste?.variationPct ?? null },

@@ -2,7 +2,7 @@
 // tests du gabarit sur la phase de leur rôle, détail compact pour l'affichage
 // et valeurs de contexte. Fonction pure et déterministe.
 import type { GarminActivity } from '../garmin/client.js'
-import { normaliser, signalCommun, type ParametresCommuns, type Signal } from './signal.js'
+import { denivele, normaliser, signalCommun, type ParametresCommuns, type Signal } from './signal.js'
 import { decouper, phasePourRole, type Decoupage, type RolePhase, type RoleTest } from './phases.js'
 import { gabarit, type CiblePhase, type LigneGabarit, type TypeSeance } from './gabarits.js'
 import { moduleTest } from './registre.js'
@@ -93,22 +93,9 @@ function detailCompact(s: Signal, cible: number): DetailSeance {
   }
 }
 
-function denivele(alt: number[]): { plus: number; moins: number } {
-  let plus = 0
-  let moins = 0
-  let prec = NaN
-  for (const a of alt) {
-    if (!Number.isFinite(a)) continue
-    if (Number.isFinite(prec)) {
-      if (a > prec) plus += a - prec
-      else moins += prec - a
-    }
-    prec = a
-  }
-  return { plus, moins }
-}
-
 // Mesures d'un résultat vide : brute et ajustée pour les tests qui ont les deux.
+const nb = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
+
 const mesuresVides = (id: string) => (['T3', 'T4', 'T7'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
 
 const ciblePhase = (e: EtapeDeroulee): CiblePhase => (e.allure_s_km ? 'allure' : 'fc')
@@ -122,11 +109,13 @@ function aucunePhase(l: LigneGabarit): string {
 
 // Un résultat par phase retenue par la ligne du gabarit (rôle de la phase
 // dans roles_phase, cible de son étape prescrite égale à cible), repéré par
-// le rang de la phase dans l'activité (1 à N). Un seul résultat sans rang si
-// aucune phase n'est retenue (non applicable) ou si les phases de l'activité
-// ne correspondent pas aux blocs prescrits (non évaluable).
+// le rang de la phase dans l'activité (1 à N). Une phase de durée inférieure
+// ou égale au minimum calculable du test (duree_min_calcul_s) n'a pas de
+// ligne. Un seul résultat sans rang si aucune phase n'est retenue ou si toutes
+// sont trop courtes (non applicable), ou si les phases de l'activité ne
+// correspondent pas aux blocs prescrits (non évaluable).
 function parPhase(
-  ligne: LigneGabarit, blocs: Bloc[] | null, decoupage: Decoupage, duree: number, mesures: string[],
+  ligne: LigneGabarit, blocs: Bloc[] | null, decoupage: Decoupage, duree: number, mesures: string[], dureeMinCalcul: number | undefined,
   commun: Omit<ResultatTest, 'statut' | 'raison' | 'phase' | 'mesures' | 'representatif' | 'raison_representatif' | 'details'>,
   calculer: (phase: Intervalle, etape: EtapeDeroulee) => ResultatCalcul,
 ): ResultatTest[] {
@@ -143,10 +132,15 @@ function parPhase(
     return seul('non_evaluable', decoupage.raison ?? 'phases de l\'activité différentes des blocs prescrits')
   }
   const res: ResultatTest[] = []
+  let tropCourtes = 0
   decoupage.phases.forEach((p, i) => {
     if (!retenue(etapes[i])) return
+    if (dureeMinCalcul != null && p.fin_s - p.debut_s <= dureeMinCalcul) { tropCourtes++; return }
     res.push({ ...commun, phase_index: i + 1, ...calculer({ debut_s: p.debut_s, fin_s: p.fin_s }, etapes[i]) })
   })
+  if (!res.length && tropCourtes) {
+    return seul('non_applicable', `phases trop courtes pour le calcul (${nb(dureeMinCalcul! / 60)} min ou moins)`)
+  }
   return res
 }
 
@@ -185,7 +179,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
       },
     })
     if (ligne.role === 'chaque_phase') {
-      resultats.push(...parPhase(ligne, seance.blocs_prescrits, decoupage, duree, mesuresVides(m.id), commun,
+      resultats.push(...parPhase(ligne, seance.blocs_prescrits, decoupage, duree, mesuresVides(m.id), m.duree_min_calcul_s, commun,
         (phase, etape) => m.calculer(contexte(phase, etape), params)))
       continue
     }

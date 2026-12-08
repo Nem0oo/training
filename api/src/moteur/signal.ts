@@ -197,3 +197,19 @@ export function signalCommun(e: Entree, p: ParametresCommuns): Signal {
     rendementAjuste: rollMean(t, effGapI, p.lissage_rendement_s),
   }
 }
+
+// Dénivelés positif et négatif (m) d'une série d'altitude, points absents ignorés.
+export function denivele(alt: number[]): { plus: number; moins: number } {
+  let plus = 0
+  let moins = 0
+  let prec = NaN
+  for (const a of alt) {
+    if (!Number.isFinite(a)) continue
+    if (Number.isFinite(prec)) {
+      if (a > prec) plus += a - prec
+      else moins += prec - a
+    }
+    prec = a
+  }
+  return { plus, moins }
+}
