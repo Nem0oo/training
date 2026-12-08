@@ -67,6 +67,7 @@ export interface ModuleTest {
   version: number
   mode: ModeScore
   parametres: DefinitionParametre[]
+  duree_min_calcul_s?: number // phase de cette durée ou moins : calcul impossible (jugé phase par phase : pas de ligne)
   calculer(ctx: ContexteTest, params: Parametres): ResultatCalcul
 }
 

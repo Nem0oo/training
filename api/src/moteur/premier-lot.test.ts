@@ -304,3 +304,16 @@ test('T6 : sans nutrition prévue, ou sans saisie de Guillaume → non évaluabl
   assert.equal(calculer('T6', contexte(entree(120, () => 150))).statut, 'non_evaluable')
   assert.equal(calculer('T6', contexte(entree(120, () => 150), undefined, { nutrition_prevue_g_h: 60 })).statut, 'non_evaluable')
 })
+
+test('T3 : relief de la fenêtre dans les détails (D+, D−, pente min et max)', () => {
+  // 2,5 m/s et +0,05 m/s d'altitude : pente constante de 2 % ; phase de 10 à 50 min (loin des bords de la série), 120 m de D+.
+  const e = entree(60, () => 150)
+  const montee = { ...e, alt: e.t.map(s => 10 + 0.05 * s) }
+  const r = calculer('T3', { ...contexte(montee, { debut_s: 600, fin_s: 3000 }), etape: { bloc: 1, role: 'bloc' } })
+  const relief = r.details.relief as { denivele_positif_m: number; denivele_negatif_m: number; pente_min_pct: number; pente_max_pct: number }
+  assert.ok(Math.abs(relief.denivele_positif_m - 120) < 2, JSON.stringify(relief))
+  assert.ok(relief.denivele_negatif_m < 0.5, JSON.stringify(relief))
+  assert.ok(Math.abs(relief.pente_min_pct - 2) < 0.2 && Math.abs(relief.pente_max_pct - 2) < 0.2, JSON.stringify(relief))
+  const plat = calculer('T3', contexte(e)).details.relief as typeof relief
+  assert.deepEqual(plat, { denivele_positif_m: 0, denivele_negatif_m: 0, pente_min_pct: 0, pente_max_pct: 0 })
+})

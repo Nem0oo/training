@@ -191,8 +191,10 @@ test('fractionné 30/30 : un résultat T7 par répétition, repéré par le rang
     assert.equal(x.mesures.brut.reussi, true)
     assert.ok(Math.abs(x.mesures.brut.valeur! - 285) < 1, String(x.mesures.brut.valeur))
   }
-  // Répétitions de 30 s : T3 est calculé phase par phase et rendu non évaluable (fenêtre trop courte).
-  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T3').map(x => [x.phase_index, x.statut]), [2, 4, 6, 8, 10, 12].map(i => [i, 'non_evaluable']))
+  // Répétitions de 30 s : T3 ne peut pas être calculé (fenêtre de 2 min au plus), aucune ligne par phase.
+  const t3 = r.resultats.filter(x => x.test_id === 'T3')
+  assert.deepEqual(t3.map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
+  assert.match(t3[0].raison!, /trop courtes/)
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
   assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7'].includes(x.test_id)).every(x => x.phase_index === null))
 })
@@ -247,4 +249,22 @@ test('T1 bloc par bloc quand les phases viennent des blocs prescrits', () => {
   assert.equal(t1.version, 2)
   assert.equal(t1.mesures.principal.reussi, true)
   assert.deepEqual((t1.details.blocs as { bloc: number; reussi: boolean }[]).map(b => [b.bloc, b.reussi]), [[0, true], [1, true]])
+})
+
+test('T3 par bloc : une phase trop courte pour le calcul n\'a pas de ligne, les autres sont calculées', () => {
+  const a = activite()
+  const iso = (s: number) => new Date(T0 + s * 1000).toISOString()
+  a.laps = [
+    { start_time: iso(0), duration_s: 2900, trigger: 'time', intensity: 'active', wkt_step_index: 0 },
+    { start_time: iso(2900), duration_s: 100, trigger: 'time', intensity: 'active', wkt_step_index: 1 },
+    { start_time: iso(3000), duration_s: 600, trigger: 'session_end', intensity: 'active', wkt_step_index: 2 },
+  ]
+  const r = evaluerSeance(a, {
+    ...base,
+    phases_prescrites: ['ef', 'bloc', 'bloc'],
+    blocs_prescrits: [{ role: 'ef', duree_min: 48, zone_cible: 'Z2' }, { role: 'bloc', duree_min: 2, zone_cible: 'Z3' }, { role: 'bloc', duree_min: 10, zone_cible: 'Z3' }],
+  }, { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T3').map(x => [x.role, x.phase_index]), [['partie_ef', null], ['chaque_phase', 3]])
+  // T2 n'a pas de durée minimale : la phase courte garde sa ligne.
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => x.phase_index), [1, 2, 3])
 })
