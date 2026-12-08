@@ -190,7 +190,7 @@ const cible = (c: { zone?: string; fc: [number, number] }) => `${c.zone ? `${c.z
 function plageUnique(r: ResultatTest) {
   const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
   const p = r.mesures.principal
-  return [{ texte: `${nb(p.valeur, 0)} % du temps dans la plage (au-dessus ${nb(d.au_dessus_pct, 0)} %, en dessous ${nb(d.en_dessous_pct, 0)} %)`, reussi: p.reussi }]
+  return [{ texte: `${nb(p.valeur, 0)}% ok (${nb(d.au_dessus_pct, 0)}% au dessus, ${nb(d.en_dessous_pct, 0)}% en dessous)`, reussi: p.reussi }]
 }
 
 // Texte de la valeur d'un test évalué, selon le test.
@@ -215,7 +215,7 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
         label: `${b.bloc + 1}. ${b.role ? LIBELLES_PHASE[b.role] : 'Bloc'}${b.cibles?.length ? ` (${b.cibles.map(cible).join(', ')})` : ''}`,
         texte: !b.compte ? 'non compté'
           : b.statut !== 'evalue' ? `non évaluable : ${b.raison}`
-          : `${nb(b.dans_pct, 0)} % du temps dans la plage (au-dessus ${nb(b.au_dessus_pct, 0)} %, en dessous ${nb(b.en_dessous_pct, 0)} %)`,
+          : `${nb(b.dans_pct, 0)}% ok (${nb(b.au_dessus_pct, 0)}% au dessus, ${nb(b.en_dessous_pct, 0)}% en dessous)`,
         reussi: null,
       }))
       return plageUnique(r)
