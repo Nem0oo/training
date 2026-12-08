@@ -38,6 +38,7 @@ export interface Entree {
   spd: (number | null)[]
   alt: (number | null)[]
   temp: (number | null)[]
+  dist?: (number | null)[] // distance cumulée de la montre (km)
   duree_s: number
 }
 
@@ -56,6 +57,7 @@ export function normaliser(activity: GarminActivity): Entree {
     spd: serie(series.speed_kmh, v => v / 3.6),
     alt: serie(series.altitude_m),
     temp: serie(series.temperature_c),
+    dist: serie(series.distance_km),
     duree_s: activity.summary.duration_seconds,
   }
 }
@@ -134,6 +136,7 @@ export interface Signal {
   fcBrute: number[]        // NaN si absente
   vitesseBrute: number[]   // m/s, NaN si absente
   temperature: number[]
+  distance: number[]       // distance cumulée de la montre (km), NaN si absente
   valide: boolean[]        // allure ≥ allure maximale retenue et FC présente
   fcLissee: number[]
   vitesseLissee: number[]
@@ -183,6 +186,7 @@ export function signalCommun(e: Entree, p: ParametresCommuns): Signal {
     fcBrute: hrRaw,
     vitesseBrute: spdRaw,
     temperature: e.temp.map(nan),
+    distance: t.map((_, i) => nan(e.dist?.[i] ?? null)),
     valide,
     fcLissee: hrS,
     vitesseLissee: spS,

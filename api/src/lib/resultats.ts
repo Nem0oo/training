@@ -19,6 +19,7 @@ function seanceAEvaluer(s: Ligne): SeanceAEvaluer {
     type: s.type as TypeSeance,
     tags: json(s.tags) ?? [],
     phases_prescrites: json(s.phases_prescrites),
+    blocs_prescrits: json(s.blocs_prescrits),
     duree_prescrite_min: s.duree_prescrite_min as number | null,
     nutrition_prevue_g_h: s.nutrition_prevue_g_h as number | null,
     nutrition_respectee: s.nutrition_respectee == null ? null : Boolean(s.nutrition_respectee),

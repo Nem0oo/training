@@ -28,24 +28,30 @@ const seanceCategorie = z.enum(['cardio', 'renforcement', 'competition', 'autre'
 const natureEffort = z.enum(['continu', 'repetition_courte', 'non_applicable'])
 const zoneCible = z.enum(['Z1', 'Z2', 'Z3', 'Z4', 'Z5'])
 const rolePhase = z.enum(['echauffement', 'ef', 'bloc', 'recuperation', 'retour_calme'])
-// Étape de montre : rôle (sinon celui du bloc parent), libellé, zone, durée ;
-// `repetitions` la répète. Trois niveaux d'imbrication au plus (limite de l'API).
+// Étape de montre : rôle (sinon celui du bloc parent), libellé, zone, durée et/ou
+// distance (valeur fixe ou plage [bas, haut]) ; `repetitions` la répète.
+// Trois niveaux d'imbrication au plus (limite de l'API).
+const valeur = z.union([
+  z.number().positive(),
+  z.tuple([z.number().positive(), z.number().positive()]).refine(([a, b]) => a <= b, 'plage [bas, haut] avec bas ≤ haut'),
+])
 const etapeFeuille = z.object({
   role: rolePhase.optional(),
   libelle: z.string().optional(),
   zone_cible: zoneCible.optional(),
-  duree_min: z.number().positive().optional(),
+  duree_min: valeur.describe("Durée en minutes, fixe (15) ou plage [75, 90]").optional(),
+  distance_km: valeur.describe("Distance en km, fixe (3) ou plage [12, 14]. Si l'étape a aussi une durée, la distance fait foi pour T1").optional(),
   repetitions: z.number().int().min(1).max(50).optional(),
 })
 const avecEtapes = <T extends z.ZodTypeAny>(etape: T) => etapeFeuille.extend({ etapes: z.array(etape).min(1).optional() })
 const blocPrescrit = avecEtapes(avecEtapes(avecEtapes(etapeFeuille)))
-  .describe("Bloc de la séance, dans l'ordre, tel que poussé sur la montre : une étape (duree_min) ou un groupe d'étapes (etapes), répété `repetitions` fois. Ex. échauffement 15' EF + 3 × (20\" rapide, 40\" lent) : { role: 'echauffement', etapes: [{ duree_min: 15, zone_cible: 'Z1' }, { repetitions: 3, etapes: [{ duree_min: 0.33, libelle: 'rapide' }, { duree_min: 0.67, libelle: 'lent' }] }] }")
+  .describe("Bloc de la séance, dans l'ordre, tel que poussé sur la montre : une étape (duree_min et/ou distance_km) ou un groupe d'étapes (etapes), répété `repetitions` fois. Ex. échauffement 15' EF + 3 × (20\" rapide, 40\" lent) : { role: 'echauffement', etapes: [{ duree_min: 15, zone_cible: 'Z1' }, { repetitions: 3, etapes: [{ duree_min: 0.33, libelle: 'rapide' }, { duree_min: 0.67, libelle: 'lent' }] }] }")
 const conditionSignalee = z.boolean().describe("Environnement défavorable (fatigue, vent, chaleur, tout ce que Garmin ne mesure pas) : la séance est marquée « peut être non représentative » à l'affichage, sans effet sur les calculs. Distinct du commentaire_coach.")
 const garminActivityId = z.string().describe("ID de l'activité Garmin liée ; une nouvelle valeur récupère l'activité (distance réalisée) et calcule les tests de la séance")
 
 // Valeurs du coach pour les tests de séance (voir get_resultats_tests).
 const valeursCoach = {
-  duree_prescrite_min: z.number().positive().nullable().describe('Durée prescrite en minutes (T1, sur le bloc ou la séance entière). Calculée depuis blocs_prescrits quand toutes les durées y sont').optional(),
+  duree_prescrite_min: z.number().positive().nullable().describe("Durée prescrite en minutes. Calculée depuis blocs_prescrits quand toutes les étapes ont une durée (plage comptée à son milieu). T1 l'utilise seulement quand il ne peut pas juger bloc par bloc (phases saisies à la main) ; sinon chaque bloc est jugé sur sa propre durée ou distance, étapes Bloc et EF seulement").optional(),
   nutrition_prevue_g_h: z.number().min(0).nullable().describe('Nutrition prévue en g de glucides par heure (T6)').optional(),
   nutrition_respectee: z.boolean().nullable().describe('Saisie après la séance : nutrition prévue respectée').optional(),
   nutrition_realisee_g_h: z.number().min(0).nullable().describe('Saisie après la séance si non respectée : g/h réellement pris').optional(),

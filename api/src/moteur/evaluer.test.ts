@@ -38,6 +38,7 @@ const base: SeanceAEvaluer = {
   type: 'endurance',
   tags: [],
   phases_prescrites: ['ef', 'bloc'],
+  blocs_prescrits: null,
   duree_prescrite_min: 10,
   nutrition_prevue_g_h: 60,
   nutrition_respectee: true,
@@ -125,4 +126,12 @@ test('valeurs de contexte pour le conseil de classe', () => {
 
 test('déterministe : deux calculs identiques donnent le même résultat', () => {
   assert.deepEqual(evaluer(), evaluer())
+})
+
+test('T1 bloc par bloc quand les phases viennent des blocs prescrits', () => {
+  const r = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: [45, 55] }, { role: 'bloc', duree_min: 10 }], duree_prescrite_min: 60 })
+  const t1 = res(r, 'T1')
+  assert.equal(t1.version, 2)
+  assert.equal(t1.mesures.principal.reussi, true)
+  assert.deepEqual((t1.details.blocs as { bloc: number; reussi: boolean }[]).map(b => [b.bloc, b.reussi]), [[0, true], [1, true]])
 })

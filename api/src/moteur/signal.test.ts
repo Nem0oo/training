@@ -7,19 +7,19 @@ import type { GarminActivity } from '../garmin/client.js'
 
 const P = PARAMETRES_COMMUNS_DEFAUT
 
-test('normaliser : secondes depuis le début, vitesse en m/s, valeurs manquantes à null', () => {
+test('normaliser : secondes depuis le début, vitesse en m/s, distance de la montre, valeurs manquantes à null', () => {
   const activity = {
     activity_id: '1',
     summary: { duration_seconds: 6, start_time: '2026-11-02T07:00:00Z', end_time: '2026-11-02T07:00:06Z', total_distance_km: 0.02 },
     series: {
       timestamps: ['2026-11-02T07:00:00Z', '2026-11-02T07:00:01Z', '2026-11-02T07:00:06Z'],
       hr_bpm: [120, null, 130], speed_kmh: [10.8, 9, null], altitude_m: [100, 100.5, 101],
-      temperature_c: null, distance_km: null, cadence: null, power_w: null,
+      temperature_c: null, distance_km: [0, 0.003, null], cadence: null, power_w: null,
     },
     laps: [],
   } as GarminActivity
   assert.deepEqual(normaliser(activity), {
-    t: [0, 1, 6], hr: [120, null, 130], spd: [3, 2.5, null], alt: [100, 100.5, 101], temp: [null, null, null], duree_s: 6,
+    t: [0, 1, 6], hr: [120, null, 130], spd: [3, 2.5, null], alt: [100, 100.5, 101], temp: [null, null, null], dist: [0, 0.003, null], duree_s: 6,
   })
 })
 

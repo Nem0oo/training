@@ -24,7 +24,8 @@ export interface Serie {
 
 export interface Bande { a: number; b: number; couleur: string }
 export interface Segment { x0: number; x1: number; y0: number; y1: number; axe: 'G' | 'D'; couleur: string; tirets?: string }
-export interface Repere { x: number; label?: string }
+// Début de phase : trait à `x` ; libellé centré sur la partie visible de [x, fin].
+export interface Repere { x: number; fin: number; label?: string }
 
 interface Props {
   t: number[]
@@ -182,12 +183,16 @@ export function GraphiqueTemps({ t, vue, setVue, hauteur, axeG, axeD, series, ba
           const ax = axeDe(sg.axe)
           return <line key={`s${i}`} x1={X(sg.x0)} x2={X(sg.x1)} y1={Y(ax, sg.y0)} y2={Y(ax, sg.y1)} stroke={sg.couleur} strokeWidth={1.4} strokeDasharray={sg.tirets ?? '6 4'} />
         })}
-        {reperes.map((r, i) => (
-          <g key={`r${i}`}>
-            <line x1={X(r.x)} x2={X(r.x)} y1={M.h} y2={M.h + PH} stroke="#64748b" strokeWidth={1} strokeDasharray="2 3" />
-            {r.label && <text x={X(r.x) + 3} y={M.h + 9} fontSize={9} fill="#94a3b8">{r.label}</text>}
-          </g>
-        ))}
+        {reperes.map((r, i) => {
+          const a = Math.max(r.x, v0)
+          const b = Math.min(r.fin, v1)
+          return (
+            <g key={`r${i}`}>
+              <line x1={X(r.x)} x2={X(r.x)} y1={M.h} y2={M.h + PH} stroke="#64748b" strokeWidth={1} strokeDasharray="2 3" />
+              {r.label && b > a && <text x={X((a + b) / 2)} y={M.h + 9} fontSize={9} fill="#94a3b8" textAnchor="middle">{r.label}</text>}
+            </g>
+          )
+        })}
       </g>
     </svg>
   )

@@ -2,23 +2,48 @@ import { ROLES_PHASE, type RolePhase } from './phases.js'
 
 // Blocs prescrits d'une séance, écrits par le coach : la structure de la
 // séance telle qu'elle est poussée sur la montre. Un bloc est soit une étape
-// (duree_min), soit un groupe d'étapes (etapes) ; `repetitions` le répète.
+// (durée et/ou distance), soit un groupe d'étapes (etapes) ; `repetitions` le
+// répète. Durée et distance sont une valeur fixe ou une plage [bas, haut].
 // Le rôle d'une étape est le sien, sinon celui du bloc qui la contient.
 // Les anciens blocs (zone + durée, sans rôle) restent valides mais ne donnent
 // aucune phase.
+export type Valeur = number | [number, number]
+
 export interface Bloc {
   role?: RolePhase
   libelle?: string
   zone_cible?: string
-  duree_min?: number
+  duree_min?: Valeur
+  distance_km?: Valeur
   repetitions?: number
   etapes?: Bloc[]
+}
+
+// Étape de montre une fois les répétitions déroulées. `bloc` : index du bloc
+// de premier niveau qui la contient ; prescriptions ramenées en plages.
+export interface EtapeDeroulee {
+  bloc: number
+  role?: RolePhase
+  duree_min?: [number, number]
+  distance_km?: [number, number]
 }
 
 const ZONES = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
 const PROFONDEUR_MAX = 3
 const REPETITIONS_MAX = 50
 const ETAPES_MAX = 200
+
+const positif = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+
+function valeurValide(v: unknown): boolean {
+  if (positif(v)) return true
+  return Array.isArray(v) && v.length === 2 && positif(v[0]) && positif(v[1]) && v[0] <= v[1]
+}
+
+export function plage(v: Valeur | undefined): [number, number] | undefined {
+  if (v === undefined) return undefined
+  return typeof v === 'number' ? [v, v] : [v[0], v[1]]
+}
 
 // Nombre d'étapes de montre une fois les répétitions déroulées.
 function nbEtapes(b: Bloc): number {
@@ -32,7 +57,8 @@ function validerBloc(v: unknown, profondeur: number): string | null {
   if (b.role !== undefined && !ROLES_PHASE.includes(b.role as RolePhase)) return `role invalide : ${b.role}`
   if (b.libelle !== undefined && typeof b.libelle !== 'string') return 'libelle doit être une chaîne'
   if (b.zone_cible !== undefined && !ZONES.includes(b.zone_cible as string)) return `zone_cible invalide : ${b.zone_cible}`
-  if (b.duree_min !== undefined && (typeof b.duree_min !== 'number' || !(b.duree_min > 0))) return 'duree_min doit être un nombre > 0'
+  if (b.duree_min !== undefined && !valeurValide(b.duree_min)) return 'duree_min doit être un nombre > 0 ou une plage [bas, haut]'
+  if (b.distance_km !== undefined && !valeurValide(b.distance_km)) return 'distance_km doit être un nombre > 0 ou une plage [bas, haut]'
   if (b.repetitions !== undefined && (!Number.isInteger(b.repetitions) || (b.repetitions as number) < 1 || (b.repetitions as number) > REPETITIONS_MAX)) {
     return `repetitions doit être un entier entre 1 et ${REPETITIONS_MAX}`
   }
@@ -43,8 +69,8 @@ function validerBloc(v: unknown, profondeur: number): string | null {
       const err = validerBloc(e, profondeur + 1)
       if (err) return err
     }
-  } else if (b.duree_min === undefined && profondeur === 0 && b.libelle === undefined) {
-    return 'un bloc a une duree_min ou etapes'
+  } else if (b.duree_min === undefined && b.distance_km === undefined && profondeur === 0 && b.libelle === undefined) {
+    return 'un bloc a une duree_min, distance_km ou etapes'
   }
   return null
 }
@@ -60,35 +86,42 @@ export function validerBlocs(blocs: unknown): string | null {
   return null
 }
 
-function deroulerRoles(b: Bloc, herite: RolePhase | undefined): (RolePhase | undefined)[] {
+function derouler(b: Bloc, index: number, herite: RolePhase | undefined): EtapeDeroulee[] {
   const role = b.role ?? herite
-  const une = b.etapes ? b.etapes.flatMap(e => deroulerRoles(e, role)) : [role]
+  let une: EtapeDeroulee[]
+  if (b.etapes) {
+    une = b.etapes.flatMap(e => derouler(e, index, role))
+  } else {
+    const etape: EtapeDeroulee = { bloc: index }
+    if (role !== undefined) etape.role = role
+    const duree = plage(b.duree_min)
+    const distance = plage(b.distance_km)
+    if (duree) etape.duree_min = duree
+    if (distance) etape.distance_km = distance
+    une = [etape]
+  }
   return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+}
+
+// Étapes de montre dans l'ordre, une par phase attendue de l'activité.
+export function deroulerEtapes(blocs: Bloc[] | null | undefined): EtapeDeroulee[] {
+  return (blocs ?? []).flatMap((b, i) => derouler(b, i, undefined))
 }
 
 // Phases de la séance : une par étape de montre, dans l'ordre. null si une
 // étape n'a pas de rôle (ou sans blocs) : le coach les saisit alors à la main.
 export function phasesDepuisBlocs(blocs: Bloc[] | null | undefined): RolePhase[] | null {
   if (!blocs?.length) return null
-  const roles = blocs.flatMap(b => deroulerRoles(b, undefined))
+  const roles = deroulerEtapes(blocs).map(e => e.role)
   return roles.every((r): r is RolePhase => r !== undefined) ? roles : null
 }
 
-function duree(b: Bloc): number | null {
-  let une: number | null
-  if (b.etapes) {
-    const parties = b.etapes.map(duree)
-    une = parties.some(d => d === null) ? null : (parties as number[]).reduce((s, d) => s + d, 0)
-  } else {
-    une = b.duree_min ?? null
-  }
-  return une === null ? null : une * (b.repetitions ?? 1)
-}
-
-// Durée prescrite (min) : somme des étapes, arrondie au centième ; null si une durée manque.
+// Durée prescrite (min) : somme des étapes, une plage comptant pour son
+// milieu, arrondie au centième ; null si une étape n'a pas de durée.
 export function dureeDepuisBlocs(blocs: Bloc[] | null | undefined): number | null {
   if (!blocs?.length) return null
-  const parties = blocs.map(duree)
-  if (parties.some(d => d === null)) return null
-  return Math.round((parties as number[]).reduce((s, d) => s + d, 0) * 100) / 100
+  const etapes = deroulerEtapes(blocs)
+  if (etapes.some(e => !e.duree_min)) return null
+  const total = etapes.reduce((s, e) => s + (e.duree_min![0] + e.duree_min![1]) / 2, 0)
+  return Math.round(total * 100) / 100
 }

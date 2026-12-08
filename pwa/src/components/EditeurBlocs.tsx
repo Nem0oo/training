@@ -1,36 +1,42 @@
 import { useEffect, useState } from 'react'
-import type { BlocPrescrit, RolePhase, ZoneCible } from '../types'
-import { LIBELLES_ROLE, lireDuree } from '../lib/blocs'
+import type { BlocPrescrit, RolePhase, ValeurPrescrite, ZoneCible } from '../types'
+import { LIBELLES_ROLE, lireDistance, lireDuree, lirePlage } from '../lib/blocs'
 
-// Éditeur des blocs prescrits : chaque bloc est une étape (durée) ou un groupe
-// d'étapes, répété ou non. Les étapes d'un groupe reprennent le rôle du bloc
-// sauf si on leur en donne un. Trois niveaux d'étapes au plus (limite de l'API).
+// Éditeur des blocs prescrits : chaque bloc est une étape (durée et/ou distance,
+// fixes ou en plage) ou un groupe d'étapes, répété ou non. Les étapes d'un
+// groupe reprennent le rôle du bloc sauf si on leur en donne un. Trois niveaux d'étapes au plus (limite de l'API).
 
 const ZONES: ZoneCible[] = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5']
 const ROLES = Object.keys(LIBELLES_ROLE) as RolePhase[]
 const NIVEAU_MAX = 3
 const champ = 'bg-slate-700 border border-slate-600 rounded px-2 py-1.5 text-slate-100 text-sm focus:outline-none focus:border-orange-500'
 
-function ChampDuree({ valeur, onChange }: { valeur?: number; onChange: (v?: number) => void }) {
-  const [texte, setTexte] = useState(valeur == null ? '' : texteSaisie(valeur))
+// Saisie d'une durée ou d'une distance, fixe (« 15 ») ou en plage (« 75-90 »).
+function ChampValeur({ valeur, onChange, unite }: { valeur?: ValeurPrescrite; onChange: (v?: ValeurPrescrite) => void; unite: 'min' | 'km' }) {
+  const lire = (t: string) => lirePlage(t, unite === 'min' ? lireDuree : lireDistance)
+  const ecrire = (v?: ValeurPrescrite) => {
+    const un = unite === 'min' ? saisieDuree : (x: number) => String(x).replace('.', ',')
+    return v == null ? '' : typeof v === 'number' ? un(v) : `${un(v[0])}-${un(v[1])}`
+  }
+  const [texte, setTexte] = useState(ecrire(valeur))
   // Les lignes sont repérées par leur position : après un déplacement, le
-  // champ reprend la durée du bloc qui occupe désormais sa place.
+  // champ reprend la valeur du bloc qui occupe désormais sa place.
   useEffect(() => {
-    if (lireDuree(texte) !== valeur) setTexte(valeur == null ? '' : texteSaisie(valeur))
-  }, [valeur]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (JSON.stringify(lire(texte)) !== JSON.stringify(valeur)) setTexte(ecrire(valeur))
+  }, [JSON.stringify(valeur)]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <input
       className={`${champ} w-20`}
       value={texte}
-      placeholder="durée"
-      title="Minutes (15, 0,5) ou min:s (0:20)"
-      onChange={e => { setTexte(e.target.value); onChange(lireDuree(e.target.value)) }}
+      placeholder={unite === 'min' ? 'durée' : 'km'}
+      title={unite === 'min' ? 'Minutes (15, 0,5), min:s (0:20) ou plage (75-90)' : 'Kilomètres (3, 1,5) ou plage (12-14)'}
+      onChange={e => { setTexte(e.target.value); onChange(lire(e.target.value)) }}
     />
   )
 }
 
 // « 15 », « 0:20 », « 1:30 » : forme ressaisissable de la durée.
-function texteSaisie(min: number): string {
+function saisieDuree(min: number): string {
   const s = Math.round(min * 60)
   return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : String(s / 60)
 }
@@ -64,7 +70,8 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
           <option value="">{niveau === 0 ? 'Rôle ?' : 'Rôle du bloc'}</option>
           {ROLES.map(r => <option key={r} value={r}>{LIBELLES_ROLE[r]}</option>)}
         </select>
-        {!bloc.etapes && <ChampDuree valeur={bloc.duree_min} onChange={v => maj({ duree_min: v })} />}
+        {!bloc.etapes && <ChampValeur unite="min" valeur={bloc.duree_min} onChange={v => maj({ duree_min: v })} />}
+        {!bloc.etapes && <ChampValeur unite="km" valeur={bloc.distance_km} onChange={v => maj({ distance_km: v })} />}
         {!bloc.etapes && (
           <select className={champ} value={bloc.zone_cible ?? ''} onChange={e => maj({ zone_cible: vide(e.target.value) as ZoneCible | undefined })}>
             <option value="">zone</option>
@@ -100,7 +107,7 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
         {!bloc.etapes && niveau < NIVEAU_MAX && (
           <button
             type="button"
-            onClick={() => maj({ etapes: [{ duree_min: bloc.duree_min, zone_cible: bloc.zone_cible, libelle: bloc.libelle }], duree_min: undefined, zone_cible: undefined, libelle: undefined })}
+            onClick={() => maj({ etapes: [{ duree_min: bloc.duree_min, distance_km: bloc.distance_km, zone_cible: bloc.zone_cible, libelle: bloc.libelle }], duree_min: undefined, distance_km: undefined, zone_cible: undefined, libelle: undefined })}
             className="text-xs text-slate-400 hover:text-orange-400"
           >
             Découper en étapes

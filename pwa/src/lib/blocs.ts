@@ -1,8 +1,9 @@
-import type { BlocPrescrit, RolePhase } from '../types'
+import type { BlocPrescrit, RolePhase, ValeurPrescrite } from '../types'
 
 // Aperçu dans le formulaire des phases et de la durée que l'API calcule depuis
 // les blocs : même règle que api/src/moteur/blocs.ts (une phase par étape de
-// montre, rôle hérité du bloc parent ; null si une étape n'a pas de rôle).
+// montre, rôle hérité du bloc parent ; null si une étape n'a pas de rôle ;
+// durée : plage comptée à son milieu, inconnue si une étape n'a pas de durée).
 
 function roles(b: BlocPrescrit, herite: RolePhase | undefined): (RolePhase | undefined)[] {
   const role = b.role ?? herite
@@ -16,8 +17,10 @@ export function phasesDepuisBlocs(blocs: BlocPrescrit[]): RolePhase[] | null {
   return r.every((x): x is RolePhase => x !== undefined) ? r : null
 }
 
+const milieu = (v: ValeurPrescrite) => (typeof v === 'number' ? v : (v[0] + v[1]) / 2)
+
 function duree(b: BlocPrescrit): number | null {
-  const parties = b.etapes ? b.etapes.map(duree) : [b.duree_min ?? null]
+  const parties = b.etapes ? b.etapes.map(duree) : [b.duree_min == null ? null : milieu(b.duree_min)]
   if (parties.some(d => d === null)) return null
   return (parties as number[]).reduce((s, d) => s + d, 0) * (b.repetitions ?? 1)
 }
@@ -36,6 +39,14 @@ export function texteDuree(min: number): string {
   return s % 60 ? `${Math.floor(s / 60)}'${String(s % 60).padStart(2, '0')}` : `${s / 60}'`
 }
 
+const nombre = (v: number) => String(Math.round(v * 100) / 100).replace('.', ',')
+
+// « 15' », « 75–90' », « 3 km », « 12–14 km ».
+export function texteValeur(v: ValeurPrescrite, unite: 'min' | 'km'): string {
+  if (unite === 'min') return typeof v === 'number' ? texteDuree(v) : `${texteDuree(v[0]).replace(/'$/, '')}–${texteDuree(v[1])}`
+  return typeof v === 'number' ? `${nombre(v)} km` : `${nombre(v[0])}–${nombre(v[1])} km`
+}
+
 // Saisie d'une durée : « 15 », « 0,5 » (minutes) ou « 0:20 » (min:s).
 export function lireDuree(texte: string): number | undefined {
   const t = texte.trim()
@@ -45,16 +56,34 @@ export function lireDuree(texte: string): number | undefined {
   return t && Number.isFinite(n) && n > 0 ? n : undefined
 }
 
+// Saisie d'une distance en km : « 3 », « 1,5 ».
+export function lireDistance(texte: string): number | undefined {
+  const t = texte.trim()
+  const n = Number(t.replace(',', '.'))
+  return t && Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+// Saisie d'une valeur fixe ou d'une plage « bas-haut » (« 75-90 », « 12–14 »).
+export function lirePlage(texte: string, lire: (t: string) => number | undefined): ValeurPrescrite | undefined {
+  const parties = texte.split(/\s*[-–]\s*/)
+  if (parties.length === 1) return lire(parties[0])
+  if (parties.length !== 2) return undefined
+  const [a, b] = parties.map(lire)
+  if (a === undefined || b === undefined || a > b) return undefined
+  return a === b ? a : [a, b]
+}
+
 export const LIBELLES_ROLE: Record<RolePhase, string> = {
   echauffement: 'Échauffement', ef: 'EF', bloc: 'Bloc', recuperation: 'Récupération', retour_calme: 'Retour au calme',
 }
 
-// Texte d'une étape ou d'un groupe : « 15' Z1 », « 3 × (20" rapide, 40" lent) ».
+// Texte d'une étape ou d'un groupe : « 15' Z1 », « 3 km rapide », « 3 × (20" rapide, 40" lent) ».
 export function texteEtape(b: BlocPrescrit, avecRole = false): string {
   const parties = [
     avecRole && b.role ? LIBELLES_ROLE[b.role] : null,
     b.etapes ? `(${b.etapes.map(e => texteEtape(e, true)).join(', ')})` : null,
-    b.duree_min != null && !b.etapes ? texteDuree(b.duree_min) : null,
+    b.distance_km != null && !b.etapes ? texteValeur(b.distance_km, 'km') : null,
+    b.duree_min != null && !b.etapes ? (b.distance_km != null ? `(~${texteValeur(b.duree_min, 'min')})` : texteValeur(b.duree_min, 'min')) : null,
     b.libelle ?? null,
     b.zone_cible ?? null,
   ].filter(Boolean)
