@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
+import { deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
 
 // Échauffement 15' EF puis 3 × (20" rapide, 40" lent), bloc 20' Z3, retour au calme 10'.
 const SEANCE: Bloc[] = [
@@ -61,7 +61,7 @@ test('validation : erreurs explicites', () => {
   assert.match(validerBlocs([{ duree_min: 0 }])!, /duree_min/)
   assert.match(validerBlocs([{ duree_min: 5, repetitions: 1.5 }])!, /repetitions/)
   assert.match(validerBlocs([{ duree_min: 5, repetitions: 51 }])!, /repetitions/)
-  assert.match(validerBlocs([{ role: 'ef' }])!, /duree_min ou etapes/)
+  assert.match(validerBlocs([{ role: 'ef' }])!, /duree_min, distance_km ou etapes/)
   assert.match(validerBlocs([{ etapes: [] }])!, /etapes/)
   assert.match(validerBlocs([{ duree_min: 5, libelle: 3 }])!, /libelle/)
   const profond: Bloc[] = [{ etapes: [{ etapes: [{ etapes: [{ etapes: [{ duree_min: 1 }] }] }] }] }]
@@ -71,4 +71,39 @@ test('validation : erreurs explicites', () => {
 test('validation : au plus 200 étapes une fois les répétitions déroulées', () => {
   assert.equal(validerBlocs([{ repetitions: 50, etapes: [{ duree_min: 1 }, { duree_min: 1 }, { duree_min: 1 }, { duree_min: 1 }] }]), null)
   assert.match(validerBlocs([{ repetitions: 50, etapes: [{ duree_min: 1 }, { duree_min: 1 }, { duree_min: 1 }, { duree_min: 1 }, { duree_min: 1 }] }])!, /200 étapes/)
+})
+
+// --- Plages et distance ------------------------------------------------------
+
+test('validation : durée et distance en valeur fixe ou en plage [bas, haut]', () => {
+  assert.equal(validerBlocs([{ role: 'ef', duree_min: [75, 90] }, { role: 'bloc', distance_km: 3 }, { role: 'retour_calme', distance_km: [1.5, 2] }]), null)
+  assert.equal(validerBlocs([{ role: 'bloc', distance_km: 3, duree_min: 15 }]), null)
+  assert.match(validerBlocs([{ role: 'ef', duree_min: [90, 75] }])!, /duree_min/)
+  assert.match(validerBlocs([{ role: 'ef', duree_min: [0, 10] }])!, /duree_min/)
+  assert.match(validerBlocs([{ role: 'ef', duree_min: [10] }])!, /duree_min/)
+  assert.match(validerBlocs([{ role: 'bloc', distance_km: 0 }])!, /distance_km/)
+  assert.match(validerBlocs([{ role: 'bloc', distance_km: [3, 'x'] }])!, /distance_km/)
+})
+
+test('durée : une plage compte pour son milieu ; inconnue si une étape n’a qu’une distance', () => {
+  assert.equal(dureeDepuisBlocs([{ role: 'ef', duree_min: [75, 90] }, { role: 'bloc', duree_min: 15 }]), 97.5)
+  assert.equal(dureeDepuisBlocs([{ role: 'ef', duree_min: 60 }, { role: 'bloc', distance_km: 3 }]), null)
+  assert.equal(dureeDepuisBlocs([{ role: 'bloc', distance_km: 3, duree_min: 15 }]), 15)
+})
+
+test('étapes déroulées : bloc de premier niveau, rôle hérité, prescriptions en plages', () => {
+  const blocs: Bloc[] = [
+    { role: 'echauffement', duree_min: 10 },
+    { role: 'bloc', repetitions: 2, etapes: [{ distance_km: 1 }, { duree_min: 2, role: 'recuperation' }] },
+  ]
+  assert.deepEqual(deroulerEtapes(blocs), [
+    { bloc: 0, role: 'echauffement', duree_min: [10, 10] },
+    { bloc: 1, role: 'bloc', distance_km: [1, 1] },
+    { bloc: 1, role: 'recuperation', duree_min: [2, 2] },
+    { bloc: 1, role: 'bloc', distance_km: [1, 1] },
+    { bloc: 1, role: 'recuperation', duree_min: [2, 2] },
+  ])
+  assert.deepEqual(deroulerEtapes([{ role: 'ef', duree_min: [75, 90], distance_km: 12 }]), [
+    { bloc: 0, role: 'ef', duree_min: [75, 90], distance_km: [12, 12] },
+  ])
 })

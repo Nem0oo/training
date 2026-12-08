@@ -72,7 +72,7 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
     ? [{ a: 0, b: fenetre.debut_s, couleur: COULEURS.horsFenetre }, { a: fenetre.fin_s, b: total, couleur: COULEURS.horsFenetre }]
     : []
   const reperes: Repere[] = decoupage.phases.length > 1
-    ? decoupage.phases.map(p => ({ x: p.debut_s, label: p.role ? LIBELLES_PHASE[p.role] : undefined }))
+    ? decoupage.phases.map(p => ({ x: p.debut_s, fin: p.fin_s, label: p.role ? LIBELLES_PHASE[p.role] : undefined }))
     : []
 
   const [fcLo, fcHi] = etendue([detail.fc], 0.05)
@@ -146,12 +146,36 @@ function Graphiques({ calcul }: { calcul: Calcul }) {
   )
 }
 
+// T1 bloc par bloc (détail renvoyé par l'API).
+interface BlocJugeT1 {
+  bloc: number
+  role: string | null
+  compte: boolean
+  reussi: boolean | null
+  mesures: { unite: 'min' | 'km'; realise: number; prescrit: [number, number]; valeur: number }[]
+}
+const prescrit = (m: BlocJugeT1['mesures'][number]) => {
+  const [lo, hi] = m.prescrit
+  const u = m.unite === 'km' ? ' km' : "'"
+  return lo === hi ? `${nb(lo, 2)}${u}` : `${nb(lo, 2)}–${nb(hi, 2)}${u}`
+}
+
 // Texte de la valeur d'un test évalué, selon le test.
 function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: boolean | null }[] {
   const m = r.mesures
   const p = m.principal
   switch (r.test_id) {
-    case 'T1': return [{ texte: `${nb(p.valeur, 0)} % de la durée prescrite`, reussi: p.reussi }]
+    case 'T1': {
+      const blocs = r.details.blocs as BlocJugeT1[] | undefined
+      if (!blocs) return [{ texte: `${nb(p.valeur, 0)} % de la durée prescrite`, reussi: p.reussi }]
+      return blocs.map(b => ({
+        label: `${b.bloc + 1}. ${b.role ? LIBELLES_PHASE[b.role] : 'Bloc'}`,
+        texte: b.compte
+          ? b.mesures.map(m => `${m.unite === 'km' ? `${nb(m.realise, 2)} km` : `${nb(m.realise, 1)} min`} pour ${prescrit(m)} (${nb(m.valeur, 0)} %)`).join(' ; ')
+          : 'non compté',
+        reussi: b.reussi,
+      }))
+    }
     case 'T2':
     case 'T8': {
       const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }

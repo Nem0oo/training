@@ -4,14 +4,19 @@ export type SeanceCategorie = 'cardio' | 'renforcement' | 'competition' | 'autre
 export type NatureEffort = 'continu' | 'repetition_courte' | 'non_applicable'
 export type ZoneCible = 'Z1' | 'Z2' | 'Z3' | 'Z4' | 'Z5'
 
-// Bloc de la séance tel que poussé sur la montre : une étape (duree_min) ou un
-// groupe d'étapes (etapes), répété `repetitions` fois. Rôle hérité du parent
-// s'il est absent. Les anciens blocs n'ont que zone_cible et duree_min.
+// Durée (min) ou distance (km) prescrite : valeur fixe ou plage [bas, haut].
+export type ValeurPrescrite = number | [number, number]
+
+// Bloc de la séance tel que poussé sur la montre : une étape (durée et/ou
+// distance) ou un groupe d'étapes (etapes), répété `repetitions` fois. Rôle
+// hérité du parent s'il est absent. Les anciens blocs n'ont que zone_cible et
+// duree_min.
 export interface BlocPrescrit {
   role?: RolePhase
   libelle?: string
   zone_cible?: ZoneCible
-  duree_min?: number
+  duree_min?: ValeurPrescrite
+  distance_km?: ValeurPrescrite
   repetitions?: number
   etapes?: BlocPrescrit[]
 }

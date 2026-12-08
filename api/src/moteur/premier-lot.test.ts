@@ -7,6 +7,8 @@ import { moduleTest, parametresParDefaut, type ContexteTest, type DonneesSeance 
 import { signalCommun, PARAMETRES_COMMUNS_DEFAUT, type Entree } from './signal.js'
 import { PARAMETRES_DECROCHAGE_DEFAUT } from './derive.js'
 import type { Intervalle } from './fenetre.js'
+import type { Decoupage, RolePhase } from './phases.js'
+import type { Bloc } from './blocs.js'
 
 const PAS = 5
 
@@ -15,7 +17,7 @@ function entree(minutes: number, fc: (s: number) => number | null, vitesse = 2.5
   return { t, hr: t.map(fc), spd: t.map(() => vitesse), alt: t.map(() => 10), temp: t.map(() => 18), duree_s: minutes * 60 }
 }
 
-const SEANCE_VIDE: DonneesSeance = { duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null }
+const SEANCE_VIDE: DonneesSeance = { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null }
 
 function contexte(e: Entree, phase?: Intervalle, seance: Partial<DonneesSeance> = {}, fcEntreeZ2: number | null = 147): ContexteTest {
   return {
@@ -25,6 +27,7 @@ function contexte(e: Entree, phase?: Intervalle, seance: Partial<DonneesSeance> 
     communs: PARAMETRES_COMMUNS_DEFAUT,
     decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
     seance: { ...SEANCE_VIDE, ...seance },
+    decoupage: null,
   }
 }
 
@@ -53,6 +56,75 @@ test('T1 : sans durée prescrite → non évaluable', () => {
   const r = calculer('T1', contexte(entree(60, () => 150)))
   assert.equal(r.statut, 'non_evaluable')
   assert.match(r.raison!, /durée prescrite/)
+})
+
+// T1 bloc par bloc : 60 min à 2,5 m/s (0,15 km/min), distance cumulée de la montre.
+// Phases : EF 0–40 min (6 km), bloc 40–50 min (1,5 km), retour au calme 50–60 min (1,5 km).
+function avecDistance(e: Entree): Entree {
+  return { ...e, dist: e.t.map(s => (s * 2.5) / 1000) }
+}
+function decoupe(roles: RolePhase[], bornes: number[]): Decoupage {
+  return { conforme: true, phases: roles.map((role, i) => ({ role, debut_s: bornes[i] * 60, fin_s: bornes[i + 1] * 60 })) }
+}
+const TROIS_PHASES = decoupe(['ef', 'bloc', 'retour_calme'], [0, 40, 50, 60])
+function t1Blocs(blocs: Bloc[], d: Decoupage = TROIS_PHASES, e: Entree = avecDistance(entree(60, () => 150)), duree_prescrite_min: number | null = null) {
+  return calculer('T1', { ...contexte(e, { debut_s: 2400, fin_s: 3000 }, { blocs_prescrits: blocs, duree_prescrite_min }), decoupage: d })
+}
+type BlocJuge = { bloc: number; role: string | null; compte: boolean; reussi: boolean | null; mesures: { unite: string; realise: number; valeur: number; reussi: boolean }[] }
+const blocsJuges = (r: ReturnType<typeof calculer>) => r.details.blocs as BlocJuge[]
+
+test('T1 par bloc : chaque bloc dans son unité ; le retour au calme ne compte pas', () => {
+  const r = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', distance_km: 3 }])
+  assert.equal(r.statut, 'evalue')
+  assert.equal(r.mesures.principal.reussi, true)
+  const b = blocsJuges(r)
+  assert.deepEqual(b.map(x => [x.bloc, x.compte, x.reussi]), [[0, true, true], [1, true, true], [2, false, null]])
+  assert.deepEqual(b.map(x => x.role), ['ef', 'bloc', 'retour_calme'])
+  assert.equal(b[1].mesures[0].unite, 'km')
+  assert.ok(Math.abs(b[1].mesures[0].realise - 1.5) < 1e-9)
+  assert.ok(Math.abs(r.mesures.principal.valeur! - 100) < 1e-9)
+})
+
+test('T1 par bloc : durée fixe dans le delta du coach, plage telle quelle', () => {
+  assert.equal(t1Blocs([{ role: 'ef', duree_min: 39 }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }]).mesures.principal.reussi, true)
+  assert.equal(t1Blocs([{ role: 'ef', duree_min: [35, 45] }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }]).mesures.principal.reussi, true)
+  // 40 min réalisées : dans le delta de 42 (95 %), mais hors de la plage 42–50.
+  const r = t1Blocs([{ role: 'ef', duree_min: [42, 50] }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }])
+  assert.equal(r.mesures.principal.reussi, false)
+  assert.deepEqual(blocsJuges(r).map(x => x.reussi), [false, true, null])
+  // Valeur : bloc le plus éloigné de sa cible, réalisé ÷ milieu de la plage.
+  assert.ok(Math.abs(r.mesures.principal.valeur! - (40 / 46) * 100) < 1e-9)
+})
+
+test('T1 par bloc : la distance fait foi quand une étape a aussi une durée', () => {
+  const r = t1Blocs([{ role: 'ef', distance_km: 6, duree_min: 30 }, { role: 'bloc', distance_km: 1.5, duree_min: 15 }, { role: 'retour_calme', duree_min: 10 }])
+  assert.equal(r.mesures.principal.reussi, true)
+  assert.deepEqual(blocsJuges(r)[0].mesures.map(m => m.unite), ['km'])
+})
+
+test('T1 par bloc : fractionné, seules les répétitions « Bloc » comptent', () => {
+  // Échauffement 20 min, puis 2 × (1,5 km bloc, 5 min récupération) ; phases de 10 min.
+  const d = decoupe(['echauffement', 'bloc', 'recuperation', 'bloc', 'recuperation'], [0, 20, 30, 35, 45, 60])
+  const r = t1Blocs([{ role: 'echauffement', duree_min: 20 }, { role: 'bloc', repetitions: 2, etapes: [{ distance_km: 1.5 }, { role: 'recuperation', duree_min: 5 }] }], d)
+  const b = blocsJuges(r)
+  assert.deepEqual(b.map(x => x.compte), [false, true])
+  assert.deepEqual(b[1].mesures.map(m => m.unite), ['km'])
+  assert.ok(Math.abs(b[1].mesures[0].realise - 3) < 1e-9)
+  assert.equal(r.mesures.principal.reussi, true)
+})
+
+test('T1 par bloc : sans distance mesurée, un bloc en distance est non évaluable', () => {
+  const r = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', distance_km: 3 }], TROIS_PHASES, entree(60, () => 150))
+  assert.equal(r.statut, 'non_evaluable')
+  assert.match(r.raison!, /distance/)
+})
+
+test('T1 : blocs sans correspondance avec les phases → durée prescrite sur la phase du rôle', () => {
+  // Phases saisies à la main (deux phases pour trois blocs) : comportement d'origine.
+  const d = decoupe(['ef', 'bloc'], [0, 40, 60])
+  const r = t1Blocs([{ role: 'ef', duree_min: 40 }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }], d, avecDistance(entree(60, () => 150)), 10)
+  assert.equal(r.details.blocs, undefined)
+  assert.ok(Math.abs(r.mesures.principal.valeur! - 100) < 1e-9)
 })
 
 // --- T2 et T8 FC dans la plage -------------------------------------------------

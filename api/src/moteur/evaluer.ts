@@ -9,11 +9,13 @@ import { moduleTest } from './registre.js'
 import { MESURE_VIDE, type ContexteTest, type Mesure, type Parametres, type Representatif } from './types.js'
 import type { Intervalle } from './fenetre.js'
 import type { ParametresDecrochage } from './derive.js'
+import type { Bloc } from './blocs.js'
 
 export interface SeanceAEvaluer {
   type: TypeSeance
   tags: string[]
   phases_prescrites: RolePhase[] | null
+  blocs_prescrits: Bloc[] | null
   duree_prescrite_min: number | null
   nutrition_prevue_g_h: number | null
   nutrition_respectee: boolean | null
@@ -139,7 +141,9 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
       fcEntreeZ2: p.fcEntreeZ2,
       communs: p.communs,
       decrochage,
+      decoupage,
       seance: {
+        blocs_prescrits: seance.blocs_prescrits,
         duree_prescrite_min: seance.duree_prescrite_min,
         nutrition_prevue_g_h: seance.nutrition_prevue_g_h,
         nutrition_respectee: seance.nutrition_respectee,

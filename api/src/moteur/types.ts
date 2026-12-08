@@ -4,6 +4,8 @@
 import type { Signal, ParametresCommuns } from './signal.js'
 import type { ParametresDecrochage } from './derive.js'
 import type { Intervalle } from './fenetre.js'
+import type { Decoupage } from './phases.js'
+import type { Bloc } from './blocs.js'
 
 export type ModeScore = 'plage' | 'borne_haute' | 'borne_basse' | 'cible_delta' | 'booleen'
 
@@ -20,6 +22,7 @@ export interface DefinitionParametre {
 
 // Valeurs saisies sur la séance (coach et Guillaume) utiles aux calculs.
 export interface DonneesSeance {
+  blocs_prescrits: Bloc[] | null
   duree_prescrite_min: number | null
   nutrition_prevue_g_h: number | null
   nutrition_respectee: boolean | null
@@ -33,6 +36,7 @@ export interface ContexteTest {
   communs: ParametresCommuns
   decrochage: ParametresDecrochage
   seance: DonneesSeance
+  decoupage: Decoupage | null // phases de l'activité (T1 bloc par bloc)
 }
 
 export interface Mesure {
