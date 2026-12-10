@@ -6,13 +6,16 @@ import { T3 } from './t3-derive.js'
 import { T4 } from './t4-decrochage.js'
 import { T6 } from './t6-nutrition.js'
 import { T7 } from './t7-allure.js'
-import type { ModuleTest, Parametres, TestNonImplemente } from './types.js'
+import { T10 } from './t10-regularite.js'
+import type { DefinitionModule, ModuleGroupe, ModuleTest, Parametres, TestNonImplemente } from './types.js'
 
-export type { ContexteTest, DonneesSeance, ModuleTest, ResultatCalcul } from './types.js'
+export type { ContexteGroupe, ContexteTest, DonneesSeance, ModuleGroupe, ModuleTest, ResultatCalcul } from './types.js'
+
+export type ModuleImplemente = ModuleTest | ModuleGroupe
 
 const nonImplemente = (id: string, nom: string): TestNonImplemente => ({ id, nom, nonImplemente: true })
 
-export const REGISTRE: (ModuleTest | TestNonImplemente)[] = [
+export const REGISTRE: (ModuleImplemente | TestNonImplemente)[] = [
   T1,
   T2,
   T3,
@@ -20,21 +23,28 @@ export const REGISTRE: (ModuleTest | TestNonImplemente)[] = [
   nonImplemente('T5', 'Foulée'),
   T6,
   T7,
-  nonImplemente('T10', 'Régularité des répétitions'),
+  T10,
   nonImplemente('T11', 'Récupération'),
   nonImplemente('T13', 'Trail et compétition'),
 ]
 
-export function estImplemente(t: ModuleTest | TestNonImplemente): t is ModuleTest {
+export function estImplemente(t: ModuleImplemente | TestNonImplemente): t is ModuleImplemente {
   return !('nonImplemente' in t)
 }
 
+// Module jugé sur une phase.
 export function moduleTest(id: string): ModuleTest | undefined {
   const t = REGISTRE.find(x => x.id === id)
-  return t && estImplemente(t) ? t : undefined
+  return t && 'calculer' in t ? t : undefined
 }
 
-export function parametresParDefaut(m: ModuleTest): Parametres {
+// Module jugé sur un groupe de répétitions.
+export function moduleGroupe(id: string): ModuleGroupe | undefined {
+  const t = REGISTRE.find(x => x.id === id)
+  return t && 'calculerGroupe' in t ? t : undefined
+}
+
+export function parametresParDefaut(m: DefinitionModule): Parametres {
   return Object.fromEntries(m.parametres.map(p => [p.cle, p.defaut]))
 }
 

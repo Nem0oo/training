@@ -147,6 +147,43 @@ export function deroulerEtapes(blocs: Bloc[] | null | undefined): EtapeDeroulee[
   return (blocs ?? []).flatMap((b, i) => derouler(b, i, undefined))
 }
 
+// Repère d'une étape déroulée : nœud de la définition (chemin des index depuis
+// le bloc de premier niveau, « 2.0 » ; le même à chaque répétition) et rang de
+// l'occurrence dans ce nœud (1 à N, répétitions imbriquées comprises).
+export interface RepereEtape {
+  noeud: string
+  occurrence: number
+}
+
+function noeuds(b: Bloc, chemin: string): string[] {
+  const une = b.etapes ? b.etapes.flatMap((e, i) => noeuds(e, `${chemin}.${i}`)) : [chemin]
+  return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+}
+
+// Repères des étapes, dans l'ordre de deroulerEtapes.
+export function reperesEtapes(blocs: Bloc[] | null | undefined): RepereEtape[] {
+  const vus = new Map<string, number>()
+  return (blocs ?? []).flatMap((b, i) => noeuds(b, String(i))).map(noeud => {
+    const occurrence = (vus.get(noeud) ?? 0) + 1
+    vus.set(noeud, occurrence)
+    return { noeud, occurrence }
+  })
+}
+
+// Groupes de répétitions : rangs (dans deroulerEtapes) des étapes d'un même
+// nœud dont le rôle est dans `roles`, dans l'ordre ; un groupe a au moins 2
+// étapes. Groupes dans l'ordre de leur première étape.
+export function groupesRepetitions(blocs: Bloc[] | null | undefined, roles: RolePhase[]): number[][] {
+  const etapes = deroulerEtapes(blocs)
+  const groupes = new Map<string, number[]>()
+  reperesEtapes(blocs).forEach(({ noeud }, i) => {
+    const role = etapes[i].role
+    if (!role || !roles.includes(role)) return
+    groupes.set(noeud, [...(groupes.get(noeud) ?? []), i])
+  })
+  return [...groupes.values()].filter(g => g.length >= 2)
+}
+
 // Phases de la séance : une par étape de montre, dans l'ordre. null si une
 // étape n'a pas de rôle (ou sans blocs) : le coach les saisit alors à la main.
 export function phasesDepuisBlocs(blocs: Bloc[] | null | undefined): RolePhase[] | null {

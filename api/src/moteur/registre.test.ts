@@ -8,7 +8,7 @@ test('le registre liste T1 à T13 dans l\'ordre, sans doublon', () => {
 
 test('premier lot implémenté, les autres déclarés « non implémenté »', () => {
   const implementes = REGISTRE.filter(estImplemente).map(t => t.id)
-  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6', 'T7'])
+  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T10'])
   for (const t of REGISTRE) assert.ok(t.nom.length > 0, t.id)
 })
 

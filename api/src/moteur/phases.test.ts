@@ -130,14 +130,15 @@ test('gabarits : chaque type a ses tests et leur rôle ; « reprise » n’a auc
   const T2 = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_sans_cible: ['ef', 'bloc'] }
   const T7 = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
   const T3_BLOCS = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }
+  const T10 = { test: 'T10', role: 'chaque_groupe', roles_phase: ['bloc'] }
   assert.deepEqual(gabarit('endurance', []), [
     { test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T3', role: 'partie_ef' },
-    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS,
+    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10,
   ])
   // Un test réalisable sur la séance est gardé : le coach juge de son intérêt.
-  assert.deepEqual(gabarit('competition', []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS])
+  assert.deepEqual(gabarit('competition', []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10])
   for (const t of ['fractionne', 'cotes', 'recuperation', 'autre'] as const) {
-    assert.deepEqual(gabarit(t, []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, T7, T3_BLOCS], t)
+    assert.deepEqual(gabarit(t, []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, T7, T3_BLOCS, T10], t)
   }
   for (const t of TYPES_SEANCE) assert.deepEqual(gabarit(t, ['reprise']), [], t)
   assert.deepEqual(gabarit('endurance', ['Reprise']), [])

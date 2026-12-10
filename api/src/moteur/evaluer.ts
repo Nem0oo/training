@@ -5,11 +5,11 @@ import type { GarminActivity } from '../garmin/client.js'
 import { denivele, normaliser, signalCommun, type ParametresCommuns, type Signal } from './signal.js'
 import { decouper, phasePourRole, type Decoupage, type RolePhase, type RoleTest } from './phases.js'
 import { gabarit, type CiblePhase, type LigneGabarit, type TypeSeance } from './gabarits.js'
-import { moduleTest } from './registre.js'
-import { MESURE_VIDE, type ContexteTest, type Mesure, type Parametres, type Representatif, type ResultatCalcul } from './types.js'
+import { moduleGroupe, moduleTest } from './registre.js'
+import { MESURE_VIDE, type ContexteGroupe, type ContexteTest, type Mesure, type Parametres, type Representatif, type ResultatCalcul } from './types.js'
 import type { Intervalle } from './fenetre.js'
 import type { ParametresDecrochage } from './derive.js'
-import { deroulerEtapes, type Bloc, type EtapeDeroulee } from './blocs.js'
+import { deroulerEtapes, groupesRepetitions, type Bloc, type EtapeDeroulee } from './blocs.js'
 import { apparierBlocs } from './appariement.js'
 
 export interface SeanceAEvaluer {
@@ -96,7 +96,7 @@ function detailCompact(s: Signal, cible: number): DetailSeance {
 // Mesures d'un résultat vide : brute et ajustée pour les tests qui ont les deux.
 const nb = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
 
-const mesuresVides = (id: string) => (['T3', 'T4', 'T7'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
+const mesuresVides = (id: string) => (['T3', 'T4', 'T7', 'T10'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
 
 const ciblePhase = (e: EtapeDeroulee): CiblePhase | null =>
   e.allure_s_km ? 'allure' : e.zone_cible || e.fc_cible ? 'fc' : null
@@ -147,6 +147,38 @@ function parPhase(
   return res
 }
 
+// Un résultat par groupe de répétitions (phases d'un même nœud des blocs
+// prescrits, rôle dans roles_phase, 2 au moins), repéré par le rang de sa
+// première phase ; intervalle de la première à la dernière phase, numéro de
+// série dans les détails. Un seul résultat sans rang s'il n'y a pas de blocs
+// prescrits ou pas de groupe (non applicable), ou si les phases de l'activité
+// ne correspondent pas aux blocs prescrits (non évaluable).
+function parGroupe(
+  ligne: LigneGabarit, blocs: Bloc[] | null, decoupage: Decoupage, duree: number, mesures: string[],
+  commun: Omit<ResultatTest, 'statut' | 'raison' | 'phase' | 'mesures' | 'representatif' | 'raison_representatif' | 'details'>,
+  calculer: (phases: ContexteGroupe['phases']) => ResultatCalcul,
+): ResultatTest[] {
+  const seul = (statut: 'non_applicable' | 'non_evaluable', raison: string): ResultatTest[] => [{
+    ...commun, statut, raison, phase: { debut_s: 0, fin_s: duree },
+    mesures: Object.fromEntries(mesures.map(m => [m, MESURE_VIDE])), representatif: 'oui', details: {},
+  }]
+  const etapes = deroulerEtapes(blocs)
+  if (!etapes.length) return seul('non_applicable', 'pas de blocs prescrits dans la séance')
+  const groupes = groupesRepetitions(blocs, ligne.roles_phase ?? ['bloc'])
+  if (!groupes.length) return seul('non_applicable', 'pas de répétitions de bloc dans la séance')
+  if (!apparierBlocs(blocs, decoupage)) {
+    return seul('non_evaluable', decoupage.raison ?? 'phases de l\'activité différentes des blocs prescrits')
+  }
+  return groupes.map((g, n) => {
+    const r = calculer(g.map(i => ({
+      intervalle: { debut_s: decoupage.phases[i].debut_s, fin_s: decoupage.phases[i].fin_s },
+      phase_index: i + 1,
+      etape: etapes[i],
+    })))
+    return { ...commun, phase_index: g[0] + 1, ...r, details: { serie: n + 1, ...r.details } }
+  })
+}
+
 export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, p: ParametresEvaluation): Evaluation {
   const signal = signalCommun(normaliser(activite), p.communs)
   const duree = signal.duree_s
@@ -160,10 +192,20 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
   const resultats: ResultatTest[] = []
   for (const ligne of gabarit(seance.type, seance.tags)) {
     const m = moduleTest(ligne.test)
-    if (!m) continue
-    const params: Parametres = { ...p.tests[m.id], ...(seance.parametres_coach?.[m.id] ?? {}) }
+    const g = moduleGroupe(ligne.test)
+    const def = m ?? g
+    if (!def) continue
+    const params: Parametres = { ...p.tests[def.id], ...(seance.parametres_coach?.[def.id] ?? {}) }
     const copie = { communs: p.communs, test: params, decrochage, fc_entree_z2: p.fcEntreeZ2 }
-    const commun = { test_id: m.id, version: m.version, role: ligne.role, parametres: copie, phase_index: null }
+    const commun = { test_id: def.id, version: def.version, role: ligne.role, parametres: copie, phase_index: null }
+    if (g) {
+      if (ligne.role === 'chaque_groupe') {
+        resultats.push(...parGroupe(ligne, seance.blocs_prescrits, decoupage, duree, mesuresVides(g.id), commun,
+          phases => g.calculerGroupe({ signal, communs: p.communs, phases }, params)))
+      }
+      continue
+    }
+    if (!m) continue
     const contexte = (phase: Intervalle, etape: EtapeDeroulee | null = null): ContexteTest => ({
       signal,
       phase,

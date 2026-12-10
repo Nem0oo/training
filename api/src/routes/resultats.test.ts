@@ -105,7 +105,7 @@ test('lier une activité calcule les tests du gabarit, même avec environnement 
   assert.equal(json.data.en_attente, null)
   assert.equal(c.garmin_activity_id, '9001')
   assert.ok(c.calcule_le)
-  assert.deepEqual(c.resultats.map((r: { test_id: string }) => r.test_id), ['T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T3'])
+  assert.deepEqual(c.resultats.map((r: { test_id: string }) => r.test_id), ['T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T3', 'T10'])
   assert.ok(c.resultats.every((r: { phase_index: number | null }) => r.phase_index === null))
   const t1 = c.resultats[0]
   assert.equal(t1.nom, 'Durée')

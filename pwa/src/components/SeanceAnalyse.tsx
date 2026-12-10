@@ -194,6 +194,25 @@ interface BlocFcT2 {
 interface CibleFc { zone?: string; fc: [number, number] }
 const cible = (c: CibleFc) => `${c.zone ? `${c.zone} : ` : ''}${c.fc[0]}–${c.fc[1]}`
 
+// T10 par série de répétitions (détail renvoyé par l'API).
+interface RepetitionT10 {
+  phase_index: number
+  duree_s: number
+  exploitable: boolean
+  raison?: string
+  allure_moyenne_s_km: { brut: number | null; ajuste: number | null }
+  fc_moyenne: number | null
+  rendement_bpk: { brut: number | null; ajuste: number | null }
+  temperature_moyenne_c: number | null
+}
+interface DetailsT10 {
+  serie: number
+  mode: 'rendement' | 'allure'
+  repetitions: RepetitionT10[]
+  ecarts: { fc_bpm: number | null; temperature_c: number | null } | null
+  raison_ajuste?: string
+}
+
 // Une seule plage sur la phase (T2 phase par phase, T2 version 1, T8 retiré).
 function plageUnique(r: ResultatTest) {
   const d = r.details as { au_dessus_pct?: number; en_dessous_pct?: number }
@@ -265,13 +284,42 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
         return { label, texte: `${allureMinKm(d.allure_moyenne_s_km?.[v] ?? x.valeur)} /km ${ecartTxt}`, reussi: x.reussi }
       })
     }
+    case 'T10': {
+      // Dernière répétition contre première : score du mode, puis FC et
+      // température, puis le détail de chaque répétition.
+      const d = r.details as unknown as DetailsT10
+      const u = d.mode === 'rendement' ? ' %' : ' s/km'
+      const dec = d.mode === 'rendement' ? 1 : 0
+      const [b, a] = [m.brut?.reussi ?? null, m.ajuste?.reussi ?? null]
+      return [
+        {
+          texte: `${d.mode} ${signe(m.brut?.valeur, dec)}${u} (brut), ${m.ajuste?.valeur == null ? (d.raison_ajuste ?? '—') : `${signe(m.ajuste.valeur, dec)}${u} (ajusté)`}`,
+          reussi: a == null ? b : b == null ? a : b === a ? b : null,
+        },
+        { label: 'Écarts', texte: `FC ${signe(d.ecarts?.fc_bpm)} bpm, température ${signe(d.ecarts?.temperature_c)} °C`, reussi: null },
+        ...d.repetitions.map((x, i) => ({
+          label: `Rép. ${i + 1}`,
+          texte: !x.exploitable ? `phase ${x.phase_index} : non exploitable${x.raison ? ` (${x.raison})` : ''}`
+            : `phase ${x.phase_index}, ${nb(x.duree_s / 60)} min : ${allureMinKm(x.allure_moyenne_s_km.brut!)} /km`
+              + `${x.allure_moyenne_s_km.ajuste != null ? ` (ajustée ${allureMinKm(x.allure_moyenne_s_km.ajuste)})` : ''}`
+              + `, FC ${nb(x.fc_moyenne, 0)}, rendement ${nb(x.rendement_bpk.brut, 0)} batt./km`
+              + `${x.temperature_moyenne_c != null ? `, ${nb(x.temperature_moyenne_c)} °C` : ''}`,
+          reussi: null,
+        })),
+      ]
+    }
     default: return Object.entries(m).map(([k, x]) => ({ label: k === 'principal' ? undefined : k, texte: `${nb(x.valeur)} (score ${nb(x.score)})`, reussi: x.reussi }))
   }
 }
 
-// Résultat par phase : « phase n » (rang dans l'activité) et le rôle de la phase.
+// Résultat par groupe : « série n (k répétitions) » ; par phase : « phase n »
+// (rang dans l'activité) et le rôle de la phase.
 function titrePhase(r: ResultatTest, phases: { role: string | null }[]): string {
   if (r.phase_index == null) return ''
+  if (r.role === 'chaque_groupe') {
+    const d = r.details as Partial<DetailsT10>
+    return `, série ${d.serie ?? '?'}${d.repetitions ? ` (${d.repetitions.length} répétitions)` : ''}`
+  }
   const role = phases[r.phase_index - 1]?.role
   return `, phase ${r.phase_index}${role ? ` (${LIBELLES_PHASE[role]})` : ''}`
 }

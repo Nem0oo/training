@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deroulerEtapes, dureeDepuisBlocs, phasesDepuisBlocs, validerBlocs, type Bloc } from './blocs.js'
+import { deroulerEtapes, dureeDepuisBlocs, groupesRepetitions, phasesDepuisBlocs, reperesEtapes, validerBlocs, type Bloc } from './blocs.js'
 
 // Échauffement 15' EF puis 3 × (20" rapide, 40" lent), bloc 20' Z3, retour au calme 10'.
 const SEANCE: Bloc[] = [
@@ -153,4 +153,39 @@ test('étapes déroulées : cibles FC et allure, allure héritée sauf par une �
     { bloc: 2, role: 'bloc', duree_min: [0.5, 0.5], allure_s_km: [280, 290] },
     { bloc: 2, role: 'recuperation', duree_min: [0.5, 0.5] },
   ])
+})
+
+test('repères des étapes : nœud de la définition (même à chaque répétition) et rang de l\'occurrence', () => {
+  assert.deepEqual(reperesEtapes([
+    { role: 'echauffement', duree_min: 15 },
+    { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 15 }, { role: 'recuperation', duree_min: 2 }] },
+  ]), [
+    { noeud: '0', occurrence: 1 },
+    { noeud: '1.0', occurrence: 1 }, { noeud: '1.1', occurrence: 1 },
+    { noeud: '1.0', occurrence: 2 }, { noeud: '1.1', occurrence: 2 },
+  ])
+})
+
+test('groupes de répétitions : étapes d\'un même nœud et des rôles demandés, 2 au moins, rangs dans l\'ordre', () => {
+  // Bloc répété : un groupe des étapes « bloc », sans les récupérations.
+  assert.deepEqual(groupesRepetitions([
+    { role: 'echauffement', duree_min: 15, repetitions: 1 },
+    { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 15 }, { role: 'recuperation', duree_min: 2 }] },
+  ], ['bloc']), [[1, 3]])
+  // Deux nœuds différents : deux groupes.
+  const deuxSeries = [
+    { role: 'bloc' as const, repetitions: 2, etapes: [{ duree_min: 5 }, { role: 'recuperation' as const, duree_min: 1 }] },
+    { role: 'bloc' as const, repetitions: 3, etapes: [{ duree_min: 3 }, { role: 'recuperation' as const, duree_min: 1 }] },
+  ]
+  assert.deepEqual(groupesRepetitions(deuxSeries, ['bloc']), [[0, 2], [4, 6, 8]])
+  // Répétitions imbriquées 3 × [4 × 30 s] : un groupe de 12, dans l'ordre.
+  const imbrique = [{ role: 'bloc' as const, repetitions: 3, etapes: [
+    { repetitions: 4, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
+    { role: 'recuperation' as const, duree_min: 3 },
+  ] }]
+  const [g] = groupesRepetitions(imbrique, ['bloc'])
+  assert.equal(g.length, 12)
+  assert.deepEqual(g, [...g].sort((a, b) => a - b))
+  // Une étape seule, ou des accélérations d'échauffement, ne font pas de groupe « bloc ».
+  assert.deepEqual(groupesRepetitions([{ role: 'bloc', duree_min: 20 }, { role: 'echauffement', repetitions: 3, duree_min: 0.3 }], ['bloc']), [])
 })
