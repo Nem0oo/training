@@ -137,7 +137,14 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
   const aAllure = bloc.allure_min_s_km != null || bloc.allure_max_s_km != null
   const aFc = bloc.zone_cible != null || bloc.fc_cible != null || erreurFc != null
   const erreurAllure = controleAllure(bloc.allure_min_s_km, bloc.allure_max_s_km)
-  const erreurs = [erreurFc, erreurAllure].filter(Boolean)
+  // Dernière récupération sautée : groupe répété dont la dernière étape a le
+  // rôle récupération (même règle que l'API).
+  const derniereEtape = bloc.etapes?.[bloc.etapes.length - 1]
+  const sautPossible = (bloc.repetitions ?? 1) >= 2 && derniereEtape?.role === 'recuperation' && !derniereEtape.etapes
+  const erreurSaut = bloc.sans_derniere_recuperation && !sautPossible
+    ? 'dernière récup sautée : il faut un groupe répété dont la dernière étape a le rôle récupération'
+    : null
+  const erreurs = [erreurFc, erreurAllure, erreurSaut].filter(Boolean)
   return (
     <div className={`space-y-2 rounded-lg p-2 ${niveau === 0 ? 'bg-slate-800' : 'bg-slate-900/60 border-l-2 border-slate-600'}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -205,6 +212,13 @@ function LigneBloc({ bloc, niveau, premier, dernier, onChange, onRemove, onMove,
           >
             Découper en étapes
           </button>
+        )}
+        {(sautPossible || bloc.sans_derniere_recuperation) && (
+          <label className="text-xs text-slate-400 flex items-center gap-1" title="La montre saute la récupération finale de la dernière répétition (option « ignorer la dernière récupération » de Garmin)">
+            <input type="checkbox" checked={bloc.sans_derniere_recuperation ?? false}
+              onChange={e => maj({ sans_derniere_recuperation: e.target.checked || undefined })} />
+            Sans la dernière récup
+          </label>
         )}
         <button type="button" onClick={onInsert} className="text-xs text-slate-400 hover:text-orange-400">
           + Insérer {niveau === 0 ? 'un bloc' : 'une étape'} après

@@ -189,3 +189,27 @@ test('groupes de répétitions : étapes d\'un même nœud et des rôles demand�
   // Une étape seule, ou des accélérations d'échauffement, ne font pas de groupe « bloc ».
   assert.deepEqual(groupesRepetitions([{ role: 'bloc', duree_min: 20 }, { role: 'echauffement', repetitions: 3, duree_min: 0.3 }], ['bloc']), [])
 })
+
+test('dernière récupération sautée : la dernière répétition n\'a pas sa récupération finale', () => {
+  const blocs: Bloc[] = [
+    { role: 'echauffement', duree_min: 20 },
+    { role: 'bloc', repetitions: 3, sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, { role: 'recuperation', duree_min: 2 }] },
+    { role: 'retour_calme', duree_min: 10 },
+  ]
+  assert.deepEqual(phasesDepuisBlocs(blocs), ['echauffement', 'bloc', 'recuperation', 'bloc', 'recuperation', 'bloc', 'retour_calme'])
+  assert.equal(dureeDepuisBlocs(blocs), 20 + 3 * 4 + 2 * 2 + 10)
+  assert.deepEqual(reperesEtapes(blocs).map(r => r.noeud), ['0', '1.0', '1.1', '1.0', '1.1', '1.0', '2'])
+  assert.deepEqual(groupesRepetitions(blocs, ['bloc']), [[1, 3, 5]])
+  assert.equal(validerBlocs(blocs), null)
+})
+
+test('dernière récupération sautée : bloc répété (2 au moins) finissant par une étape de rôle recuperation', () => {
+  const rep = { role: 'recuperation' as const, duree_min: 2 }
+  assert.match(validerBlocs([{ role: 'bloc', sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, rep] }]) ?? '', /sans_derniere_recuperation/)
+  assert.match(validerBlocs([{ role: 'bloc', repetitions: 1, sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, rep] }]) ?? '', /sans_derniere_recuperation/)
+  assert.match(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: true, duree_min: 4 }]) ?? '', /sans_derniere_recuperation/)
+  assert.match(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: true, etapes: [rep, { duree_min: 4 }] }]) ?? '', /sans_derniere_recuperation/)
+  assert.match(validerBlocs([{ role: 'recuperation', repetitions: 3, sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, { duree_min: 2 }] }]) ?? '', /sans_derniere_recuperation/)
+  assert.match(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: 'oui', etapes: [{ duree_min: 4 }, rep] }] as unknown) ?? '', /sans_derniere_recuperation/)
+  assert.equal(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: false, etapes: [{ duree_min: 4 }, rep] }]), null)
+})

@@ -2,13 +2,15 @@ import type { BlocPrescrit, RolePhase, ValeurPrescrite } from '../types'
 
 // Aperçu dans le formulaire des phases et de la durée que l'API calcule depuis
 // les blocs : même règle que api/src/moteur/blocs.ts (une phase par étape de
-// montre, rôle hérité du bloc parent ; null si une étape n'a pas de rôle ;
+// montre, rôle hérité du bloc parent, récupération finale retirée si la
+// dernière récupération est sautée ; null si une étape n'a pas de rôle ;
 // durée : plage comptée à son milieu, inconnue si une étape n'a pas de durée).
 
 function roles(b: BlocPrescrit, herite: RolePhase | undefined): (RolePhase | undefined)[] {
   const role = b.role ?? herite
   const une = b.etapes ? b.etapes.flatMap(e => roles(e, role)) : [role]
-  return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+  const tout = Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+  return b.sans_derniere_recuperation ? tout.slice(0, -1) : tout
 }
 
 export function phasesDepuisBlocs(blocs: BlocPrescrit[]): RolePhase[] | null {
@@ -22,7 +24,8 @@ const milieu = (v: ValeurPrescrite) => (typeof v === 'number' ? v : (v[0] + v[1]
 function duree(b: BlocPrescrit): number | null {
   const parties = b.etapes ? b.etapes.map(duree) : [b.duree_min == null ? null : milieu(b.duree_min)]
   if (parties.some(d => d === null)) return null
-  return (parties as number[]).reduce((s, d) => s + d, 0) * (b.repetitions ?? 1)
+  const total = (parties as number[]).reduce((s, d) => s + d, 0) * (b.repetitions ?? 1)
+  return b.sans_derniere_recuperation ? total - (parties[parties.length - 1] as number) : total
 }
 
 export function dureeDepuisBlocs(blocs: BlocPrescrit[]): number | null {
@@ -111,5 +114,6 @@ export function texteEtape(b: BlocPrescrit, avecRole = false): string {
     a0 != null && a1 != null ? `@ ${a0 === a1 ? texteAllure(a0) : `${texteAllure(a0)}–${texteAllure(a1)}`}/km` : null,
   ].filter(Boolean)
   const corps = parties.join(' ')
-  return b.repetitions && b.repetitions > 1 ? `${b.repetitions} × ${corps}` : corps
+  if (!b.repetitions || b.repetitions < 2) return corps
+  return `${b.repetitions} × ${corps}${b.sans_derniere_recuperation ? ' sans la dernière récup' : ''}`
 }

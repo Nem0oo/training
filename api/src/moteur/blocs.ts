@@ -10,6 +10,9 @@ import { ROLES_PHASE, type RolePhase } from './phases.js'
 // Le rôle d'une étape est le sien, sinon celui du bloc qui la contient. Une
 // étape sans rôle propre hérite aussi de la fourchette d'allure du bloc ; une
 // étape qui a son propre rôle (une récupération) n'en hérite pas.
+// `sans_derniere_recuperation` (bloc répété dont la dernière étape a le rôle
+// recuperation) : la montre saute cette récupération à la dernière
+// répétition, l'étape n'existe pas dans l'activité.
 // Les anciens blocs (zone + durée, sans rôle) restent valides mais ne donnent
 // aucune phase.
 export type Valeur = number | [number, number]
@@ -24,7 +27,15 @@ export interface Bloc {
   duree_min?: Valeur
   distance_km?: Valeur
   repetitions?: number
+  sans_derniere_recuperation?: boolean
   etapes?: Bloc[]
+}
+
+// Répète `une` (les étapes d'un passage) `repetitions` fois, sans la dernière
+// étape du dernier passage si la dernière récupération est sautée.
+function repeter<T>(b: Bloc, une: T[]): T[] {
+  const tout = Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+  return b.sans_derniere_recuperation ? tout.slice(0, -1) : tout
 }
 
 // Étape de montre une fois les répétitions déroulées. `bloc` : index du bloc
@@ -68,7 +79,7 @@ export function plage(v: Valeur | undefined): [number, number] | undefined {
 // Nombre d'étapes de montre une fois les répétitions déroulées.
 function nbEtapes(b: Bloc): number {
   const une = b.etapes ? b.etapes.reduce((n, e) => n + nbEtapes(e), 0) : 1
-  return une * (b.repetitions ?? 1)
+  return une * (b.repetitions ?? 1) - (b.sans_derniere_recuperation ? 1 : 0)
 }
 
 function allureValide(b: Record<string, unknown>): boolean {
@@ -94,6 +105,14 @@ function validerBloc(v: unknown, profondeur: number, allureHeritee = false): str
   if (b.fc_cible !== undefined && b.zone_cible !== undefined) return 'un bloc a une zone_cible ou fc_cible, pas les deux'
   if (b.repetitions !== undefined && (!Number.isInteger(b.repetitions) || (b.repetitions as number) < 1 || (b.repetitions as number) > REPETITIONS_MAX)) {
     return `repetitions doit être un entier entre 1 et ${REPETITIONS_MAX}`
+  }
+  if (b.sans_derniere_recuperation !== undefined) {
+    if (typeof b.sans_derniere_recuperation !== 'boolean') return 'sans_derniere_recuperation doit être un booléen'
+    const derniere = Array.isArray(b.etapes) ? (b.etapes[b.etapes.length - 1] as Record<string, unknown> | undefined) : undefined
+    const valide = (b.repetitions as number) >= 2 && derniere?.role === 'recuperation' && derniere.etapes === undefined
+    if (b.sans_derniere_recuperation && !valide) {
+      return 'sans_derniere_recuperation : bloc répété (repetitions ≥ 2) dont la dernière étape a le rôle recuperation'
+    }
   }
   if (b.etapes !== undefined) {
     if (profondeur >= PROFONDEUR_MAX) return `imbrication des étapes limitée à ${PROFONDEUR_MAX} niveaux`
@@ -139,7 +158,7 @@ function derouler(b: Bloc, index: number, herite: RolePhase | undefined, allureH
     if (allure) etape.allure_s_km = [allure[0], allure[1]]
     une = [etape]
   }
-  return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+  return repeter(b, une)
 }
 
 // Étapes de montre dans l'ordre, une par phase attendue de l'activité.
@@ -157,7 +176,7 @@ export interface RepereEtape {
 
 function noeuds(b: Bloc, chemin: string): string[] {
   const une = b.etapes ? b.etapes.flatMap((e, i) => noeuds(e, `${chemin}.${i}`)) : [chemin]
-  return Array.from({ length: b.repetitions ?? 1 }, () => une).flat()
+  return repeter(b, une)
 }
 
 // Repères des étapes, dans l'ordre de deroulerEtapes.

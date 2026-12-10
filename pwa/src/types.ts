@@ -22,6 +22,7 @@ export interface BlocPrescrit {
   duree_min?: ValeurPrescrite
   distance_km?: ValeurPrescrite
   repetitions?: number
+  sans_derniere_recuperation?: boolean // la montre saute la récupération finale de la dernière répétition
   etapes?: BlocPrescrit[]
 }
 

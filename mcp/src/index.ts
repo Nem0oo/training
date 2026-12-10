@@ -48,7 +48,10 @@ const etapeFeuille = z.object({
   distance_km: valeur.describe("Distance en km, fixe (3) ou plage [12, 14]. Si l'étape a aussi une durée, la distance fait foi pour T1").optional(),
   repetitions: z.number().int().min(1).max(50).describe("Nombre de passages. Les étapes de rôle « bloc » d'un même nœud répété forment une série, jugée par T10 (dernière répétition contre première). Dans un bloc répété, donner role: 'recuperation' à l'étape de récupération : sans rôle propre, elle hérite du rôle « bloc » et forme une série à son tour").optional(),
 })
-const avecEtapes = <T extends z.ZodTypeAny>(etape: T) => etapeFeuille.extend({ etapes: z.array(etape).min(1).optional() })
+const avecEtapes = <T extends z.ZodTypeAny>(etape: T) => etapeFeuille.extend({
+  etapes: z.array(etape).min(1).optional(),
+  sans_derniere_recuperation: z.boolean().describe("La montre saute la récupération finale de la dernière répétition (option « ignorer la dernière récupération » de Garmin) : l'activité a une phase de moins. Seulement sur un bloc répété (repetitions ≥ 2) dont la dernière étape a role: 'recuperation'. Ex. 3 × (4' bloc, 2' récup) puis retour au calme : { role: 'bloc', repetitions: 3, sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, { role: 'recuperation', duree_min: 2 }] }").optional(),
+})
 const blocPrescrit = avecEtapes(avecEtapes(avecEtapes(etapeFeuille)))
   .describe("Bloc de la séance, dans l'ordre, tel que poussé sur la montre : une étape (duree_min et/ou distance_km) ou un groupe d'étapes (etapes), répété `repetitions` fois. Ex. échauffement 15' EF + 3 × (20\" rapide, 40\" lent) : { role: 'echauffement', etapes: [{ duree_min: 15, zone_cible: 'Z1' }, { repetitions: 3, etapes: [{ duree_min: 0.33, libelle: 'rapide' }, { duree_min: 0.67, libelle: 'lent' }] }] }")
 const conditionSignalee = z.boolean().describe("Environnement défavorable (fatigue, vent, chaleur, tout ce que Garmin ne mesure pas) : la séance est marquée « peut être non représentative » à l'affichage, sans effet sur les calculs. Distinct du commentaire_coach.")
