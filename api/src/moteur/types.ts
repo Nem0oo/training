@@ -61,14 +61,38 @@ export interface ResultatCalcul {
 
 export type Parametres = Record<string, number | null>
 
-export interface ModuleTest {
+// Définition commune à tous les modules.
+export interface DefinitionModule {
   id: string
   nom: string
   version: number
   mode: ModeScore
   parametres: DefinitionParametre[]
   duree_min_calcul_s?: number // phase de cette durée ou moins : calcul impossible (jugé phase par phase : pas de ligne)
+}
+
+// Test jugé sur une phase (désignée par son rôle, ou chaque phase retenue).
+export interface ModuleTest extends DefinitionModule {
   calculer(ctx: ContexteTest, params: Parametres): ResultatCalcul
+}
+
+// Phase d'un groupe de répétitions : intervalle, rang dans l'activité (1 à N)
+// et étape prescrite.
+export interface PhaseGroupe {
+  intervalle: Intervalle
+  phase_index: number
+  etape: EtapeDeroulee
+}
+
+export interface ContexteGroupe {
+  signal: Signal
+  communs: ParametresCommuns
+  phases: PhaseGroupe[] // dans l'ordre, 2 au moins
+}
+
+// Test jugé sur un groupe de répétitions (rôle de test « chaque_groupe »).
+export interface ModuleGroupe extends DefinitionModule {
+  calculerGroupe(ctx: ContexteGroupe, params: Parametres): ResultatCalcul
 }
 
 export interface TestNonImplemente {

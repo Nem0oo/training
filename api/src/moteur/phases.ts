@@ -59,7 +59,9 @@ export function decouper(laps: GarminLap[], debutActivite: string, dureeS: numbe
 // Rôle de phase sur lequel porte un test (gabarit).
 // chaque_phase : chaque phase retenue par la ligne du gabarit (rôle de phase,
 // cible), un résultat par phase (l'évaluation les énumère, voir evaluer.ts).
-export type RoleTest = 'partie_ef' | 'bloc' | 'entiere' | 'bloc_ou_entiere' | 'chaque_phase'
+// chaque_groupe : chaque groupe de répétitions (phases d'un même nœud des
+// blocs prescrits, rôles de la ligne du gabarit), un résultat par groupe.
+export type RoleTest = 'partie_ef' | 'bloc' | 'entiere' | 'bloc_ou_entiere' | 'chaque_phase' | 'chaque_groupe'
 
 export interface PhaseTest {
   intervalle: Intervalle | null
@@ -79,6 +81,6 @@ export function phasePourRole(d: Decoupage, role: RoleTest, dureeS: number): Pha
     case 'partie_ef': return { intervalle: bloc ? { debut_s: 0, fin_s: bloc.debut_s } : entiere }
     case 'bloc': return bloc ? { intervalle: bloc } : { intervalle: null, absente: true }
     case 'bloc_ou_entiere': return { intervalle: bloc ?? entiere }
-    case 'chaque_phase': return { intervalle: entiere }
+    case 'chaque_phase': case 'chaque_groupe': return { intervalle: entiere }
   }
 }

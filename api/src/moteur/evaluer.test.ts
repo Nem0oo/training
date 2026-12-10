@@ -59,6 +59,7 @@ test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () =>
     ['T3', 'partie_ef', null, 'evalue'], ['T4', 'partie_ef', null, 'evalue'], ['T6', 'entiere', null, 'evalue'],
     ['T7', 'chaque_phase', null, 'non_applicable'],
     ['T3', 'chaque_phase', 2, 'evalue'],
+    ['T10', 'chaque_groupe', null, 'non_applicable'],
   ])
   assert.equal(r.decoupage.conforme, true)
   assert.ok(Math.abs(res(r, 'T1').mesures.principal.valeur! - 100) < 1e-9)
@@ -216,7 +217,7 @@ test('fractionné 30/30 : un résultat T7 par répétition, repéré par le rang
   assert.deepEqual(t3.map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
   assert.match(t3[0].raison!, /trop courtes/)
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
-  assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7'].includes(x.test_id)).every(x => x.phase_index === null))
+  assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7', 'T10'].includes(x.test_id)).every(x => x.phase_index === null))
 })
 
 test('T7 : phases différentes des blocs prescrits → un seul résultat non évaluable', () => {
@@ -287,4 +288,52 @@ test('T3 par bloc : une phase trop courte pour le calcul n\'a pas de ligne, les 
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T3').map(x => [x.role, x.phase_index]), [['partie_ef', null], ['chaque_phase', 3]])
   // T2 n'a pas de durée minimale : la phase courte garde sa ligne.
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => x.phase_index), [1, 2, 3])
+})
+
+test('T10 sur le 30/30 : un résultat pour la série de 6 répétitions, rang de la première, intervalle de la série', () => {
+  const blocs = [
+    { role: 'echauffement' as const, duree_min: 10 },
+    { role: 'bloc' as const, repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
+    { role: 'retour_calme' as const, duree_min: 5 },
+  ]
+  const roles = ['echauffement', ...Array.from({ length: 6 }, () => ['bloc', 'recuperation']).flat(), 'retour_calme'] as SeanceAEvaluer['phases_prescrites']
+  const r = evaluerSeance(trenteTrente(), { ...base, type: 'fractionne', blocs_prescrits: blocs, phases_prescrites: roles, duree_prescrite_min: null },
+    { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  const t10 = r.resultats.filter(x => x.test_id === 'T10')
+  assert.equal(t10.length, 1)
+  const [g] = t10
+  assert.deepEqual([g.role, g.phase_index, g.statut, g.version], ['chaque_groupe', 2, 'evalue', 1])
+  assert.deepEqual(g.phase, { debut_s: 600, fin_s: 930 })
+  assert.equal(g.details.serie, 1)
+  assert.equal(g.details.mode, 'allure')
+  assert.deepEqual((g.details.repetitions as { phase_index: number }[]).map(p => p.phase_index), [2, 4, 6, 8, 10, 12])
+  assert.ok(Math.abs(g.mesures.brut.valeur!) < 1e-6)
+})
+
+// Deux séries : 2 × (5' bloc, 1' récup) puis 2 × (5' bloc, 1' récup), un tour par étape.
+test('T10 : deux nœuds de répétitions donnent deux séries, numérotées dans l\'ordre', () => {
+  const a = activite()
+  const iso = (s: number) => new Date(T0 + s * 1000).toISOString()
+  const bornes = [0, 300, 360, 660, 720, 1020, 1080, 1380, 3600]
+  const etapes = [0, 1, 0, 1, 2, 3, 2, 3]
+  a.laps = etapes.map((e, i) => ({ start_time: iso(bornes[i]), duration_s: bornes[i + 1] - bornes[i], trigger: 'time', intensity: 'active', wkt_step_index: e }))
+  const serie = { role: 'bloc' as const, repetitions: 2, etapes: [{ duree_min: 5, zone_cible: 'Z2' }, { role: 'recuperation' as const, duree_min: 1 }] }
+  const r = evaluerSeance(a, {
+    ...base, type: 'fractionne', blocs_prescrits: [serie, serie],
+    phases_prescrites: ['bloc', 'recuperation', 'bloc', 'recuperation', 'bloc', 'recuperation', 'bloc', 'recuperation'],
+  }, { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  const t10 = r.resultats.filter(x => x.test_id === 'T10')
+  assert.deepEqual(t10.map(x => [x.phase_index, x.statut, x.details.serie]), [[1, 'evalue', 1], [5, 'evalue', 2]])
+  assert.deepEqual(t10.map(x => x.phase), [{ debut_s: 0, fin_s: 660 }, { debut_s: 720, fin_s: 1380 }])
+  assert.equal(t10[0].details.mode, 'rendement')
+})
+
+test('T10 cas particuliers : sans blocs, sans répétitions, phases non appariées', () => {
+  const t10 = (r: ReturnType<typeof evaluer>) => r.resultats.filter(x => x.test_id === 'T10').map(x => [x.phase_index, x.statut, x.raison])
+  assert.deepEqual(t10(evaluer({ blocs_prescrits: null })), [[null, 'non_applicable', 'pas de blocs prescrits dans la séance']])
+  assert.deepEqual(t10(evaluer()), [[null, 'non_applicable', 'pas de répétitions de bloc dans la séance']])
+  const nonAppariees = evaluer({ blocs_prescrits: [{ role: 'bloc', repetitions: 2, etapes: [{ duree_min: 25 }, { role: 'recuperation', duree_min: 5 }] }] })
+  const [x] = nonAppariees.resultats.filter(y => y.test_id === 'T10')
+  assert.equal(x.statut, 'non_evaluable')
+  assert.deepEqual(Object.keys(x.mesures), ['brut', 'ajuste'])
 })
