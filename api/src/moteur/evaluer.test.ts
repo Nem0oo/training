@@ -66,13 +66,33 @@ test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () =>
   assert.equal(res(r, 'T6').mesures.principal.valeur, 0)
 })
 
-test('T2 : une ligne par phase EF ou bloc, chacune sur la cible de son étape', () => {
+test('T2 : une ligne par phase à cible FC, chacune sur la cible de son étape', () => {
   const t2 = evaluer().resultats.filter(x => x.test_id === 'T2')
   assert.deepEqual(t2.map(x => [x.phase_index, x.version, x.details.cible]), [
     [1, 3, { zone: 'Z2', fc: [147, 163] }], [2, 3, { fc: [170, 180] }],
   ])
   assert.ok(t2.every(x => x.mesures.principal.valeur! > 99), JSON.stringify(t2.map(x => x.mesures)))
   assert.equal(t2[1].phase.debut_s, 3000) // bloc : toute la phase
+})
+
+test('T2 sur toute phase à cible FC (échauffement compris, toute la phase) ; EF ou bloc sans cible : non évaluable ; autre phase sans cible : pas de ligne', () => {
+  const a = activite()
+  const iso = (s: number) => new Date(T0 + s * 1000).toISOString()
+  const lap = (debut: number, duree: number, i: number) => ({ start_time: iso(debut), duration_s: duree, trigger: 'time', intensity: 'active', wkt_step_index: i })
+  a.laps = [lap(0, 600, 0), lap(600, 2400, 1), lap(3000, 300, 2), lap(3300, 300, 3)]
+  const r = evaluerSeance(a, {
+    ...base,
+    phases_prescrites: ['echauffement', 'ef', 'bloc', 'retour_calme'],
+    blocs_prescrits: [
+      { role: 'echauffement', duree_min: 10, zone_cible: 'Z1' }, { role: 'ef', duree_min: 40 },
+      { role: 'bloc', duree_min: 5, fc_cible: [170, 180] }, { role: 'retour_calme', duree_min: 5 },
+    ],
+  }, { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  const t2 = r.resultats.filter(x => x.test_id === 'T2')
+  assert.deepEqual(t2.map(x => [x.phase_index, x.statut]), [[1, 'evalue'], [2, 'non_evaluable'], [3, 'evalue']])
+  assert.deepEqual(t2[0].phase, { debut_s: 0, fin_s: 600 })
+  assert.equal(t2[0].details.role_phase, 'echauffement')
+  assert.match(t2[1].raison!, /aucune cible FC/)
 })
 
 test('une cible par phase : allure → T7 et pas T2, FC → T2 et pas T7, sur l\'EF comme sur un bloc', () => {
@@ -114,7 +134,7 @@ test('séance sans bloc prescrit : tests par phase non applicables', () => {
 test('chaque résultat garde la version du test et la copie des paramètres utilisés (valeurs du coach comprises)', () => {
   const r = evaluer()
   const t1 = res(r, 'T1')
-  assert.equal(t1.version, 2)
+  assert.equal(t1.version, 3)
   assert.deepEqual(t1.parametres.test, { delta_min_pct: 95, delta_max_pct: 110 })
   assert.equal(t1.parametres.communs.lissage_rendement_s, 120)
   assert.equal(t1.parametres.fc_entree_z2, 147)
@@ -246,7 +266,7 @@ test('déterministe : deux calculs identiques donnent le même résultat', () =>
 test('T1 bloc par bloc quand les phases viennent des blocs prescrits', () => {
   const r = evaluer({ blocs_prescrits: [{ role: 'ef', duree_min: [45, 55] }, { role: 'bloc', duree_min: 10 }], duree_prescrite_min: 60 })
   const t1 = res(r, 'T1')
-  assert.equal(t1.version, 2)
+  assert.equal(t1.version, 3)
   assert.equal(t1.mesures.principal.reussi, true)
   assert.deepEqual((t1.details.blocs as { bloc: number; reussi: boolean }[]).map(b => [b.bloc, b.reussi]), [[0, true], [1, true]])
 })

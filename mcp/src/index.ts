@@ -56,7 +56,7 @@ const garminActivityId = z.string().describe("ID de l'activité Garmin liée ; u
 
 // Valeurs du coach pour les tests de séance (voir get_resultats_tests).
 const valeursCoach = {
-  duree_prescrite_min: z.number().positive().nullable().describe("Durée prescrite en minutes. Calculée depuis blocs_prescrits quand toutes les étapes ont une durée (plage comptée à son milieu). T1 l'utilise seulement quand il ne peut pas juger bloc par bloc (phases saisies à la main) ; sinon chaque bloc est jugé sur sa propre durée ou distance, étapes Bloc et EF seulement").optional(),
+  duree_prescrite_min: z.number().positive().nullable().describe("Durée prescrite en minutes. Calculée depuis blocs_prescrits quand toutes les étapes ont une durée (plage comptée à son milieu). T1 l'utilise seulement quand il ne peut pas juger bloc par bloc (phases saisies à la main) ; sinon chaque bloc est jugé sur sa propre durée ou distance, toute étape qui en a une (EF et Bloc ensemble, chaque autre rôle à part)").optional(),
   nutrition_prevue_g_h: z.number().min(0).nullable().describe('Nutrition prévue en g de glucides par heure (T6)').optional(),
   nutrition_respectee: z.boolean().nullable().describe('Saisie après la séance : nutrition prévue respectée').optional(),
   nutrition_realisee_g_h: z.number().min(0).nullable().describe('Saisie après la séance si non respectée : g/h réellement pris').optional(),

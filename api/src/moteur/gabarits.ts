@@ -8,20 +8,22 @@ export const TYPES_SEANCE = ['endurance', 'fractionne', 'cotes', 'recuperation',
 export type TypeSeance = typeof TYPES_SEANCE[number]
 
 // Cible d'une phase : « allure » si son étape prescrite a une fourchette
-// d'allure, sinon « fc ».
+// d'allure, « fc » si elle a une zone ou une plage de FC, aucune sinon.
 export type CiblePhase = 'fc' | 'allure'
 
 export interface LigneGabarit {
   test: string
   role: RoleTest
-  cible?: CiblePhase         // chaque_phase : seulement les phases de cette cible
-  roles_phase?: RolePhase[]  // chaque_phase : seulement les phases de ces rôles
+  cible?: CiblePhase                // chaque_phase : seulement les phases de cette cible
+  roles_sans_cible?: RolePhase[]    // chaque_phase avec cible : phases de ces rôles retenues même sans cible
+  roles_phase?: RolePhase[]         // chaque_phase : seulement les phases de ces rôles
 }
 
 const T1: LigneGabarit = { test: 'T1', role: 'bloc_ou_entiere' }
-// Une cible par phase : T2 juge les phases EF et bloc à cible FC, T7 toute
-// phase à cible allure.
-const T2: LigneGabarit = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_phase: ['ef', 'bloc'] }
+// Une cible par phase : T2 juge toute phase à cible FC, T7 toute phase à
+// cible allure. Une phase EF ou bloc sans cible a sa ligne T2 (non évaluable)
+// pour signaler la cible manquante.
+const T2: LigneGabarit = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_sans_cible: ['ef', 'bloc'] }
 const T7: LigneGabarit = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
 // Dérive du rendement sur chaque bloc, quelle que soit sa cible.
 const T3_BLOCS: LigneGabarit = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }

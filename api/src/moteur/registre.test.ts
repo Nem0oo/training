@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { REGISTRE, moduleTest, estImplemente, nomTest } from './registre.js'
 
 test('le registre liste T1 à T13 dans l\'ordre, sans doublon', () => {
-  assert.deepEqual(REGISTRE.map(t => t.id), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T10', 'T11', 'T12', 'T13'])
+  assert.deepEqual(REGISTRE.map(t => t.id), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T10', 'T11', 'T13'])
 })
 
 test('premier lot implémenté, les autres déclarés « non implémenté »', () => {
@@ -40,9 +40,11 @@ test('moduleTest renvoie undefined pour un identifiant inconnu ou non implément
   assert.equal(moduleTest('T5'), undefined)
 })
 
-test('tests retirés : T8 garde un nom pour relire ses anciens résultats, sans module ni place au registre', () => {
+test('tests retirés : T8 et T12 gardent un nom pour relire leurs anciens résultats, sans module ni place au registre', () => {
   assert.equal(nomTest('T8'), 'FC dans la plage du bloc (retiré, fusionné dans T2)')
   assert.equal(moduleTest('T8'), undefined)
+  assert.equal(nomTest('T12'), 'Échauffement et retour au calme (retiré, couvert par T1 et T2)')
+  assert.equal(moduleTest('T12'), undefined)
   assert.equal(nomTest('T2'), 'FC dans la plage')
   assert.equal(nomTest('T3'), 'Dérive du rendement')
   assert.equal(moduleTest('T3')!.version, 2)

@@ -7,16 +7,21 @@ import { nonEvaluable, type ContexteTest, type ModuleTest, type Parametres, type
 
 // T1 Durée (section 8).
 // Bloc par bloc quand les phases de l'activité correspondent aux blocs
-// prescrits : pour chaque bloc de premier niveau, les étapes « Bloc » et « EF »
-// sont additionnées dans leur unité (la distance fait foi si l'étape a les
-// deux) et comparées à leur prescription : valeur fixe dans le delta du coach,
-// plage telle quelle. Les autres étapes sont affichées sans compter.
+// prescrits : pour chaque bloc de premier niveau, toute étape qui a une durée
+// ou une distance prescrite compte, quel que soit son rôle. Les étapes sont
+// additionnées par groupe et par unité (la distance fait foi si l'étape a les
+// deux) : « EF » et « Bloc » ensemble, chaque autre rôle à part (une
+// récupération ne compense pas une répétition). Chaque somme est comparée à
+// sa prescription : valeur fixe dans le delta du coach, plage telle quelle.
+// Une étape EF ou Bloc sans durée ni distance rend le test non évaluable ; une
+// étape d'un autre rôle sans durée ni distance est affichée sans compter.
 // Sinon : durée réalisée de la phase du rôle ÷ durée prescrite.
 // La durée compte les arrêts et le temps ignoré (différence d'horodatages).
 
-const ROLES_COMPTES = new Set(['bloc', 'ef'])
+const ROLES_TRAVAIL = new Set<RolePhase>(['bloc', 'ef'])
 
 export interface MesureBloc {
+  roles: RolePhase[]         // rôles des étapes additionnées
   unite: 'min' | 'km'
   realise: number
   prescrit: [number, number] // plage, ou valeur fixe [v, v]
@@ -46,25 +51,33 @@ function distanceSur(s: Signal, p: Intervalle): number | null {
 }
 
 function jugerBloc(ctx: ContexteTest, index: number, role: RolePhase | null, etapes: { etape: EtapeDeroulee; phase: Intervalle }[], bas: number, haut: number): BlocJuge | string {
-  const comptees = etapes.filter(e => e.etape.role && ROLES_COMPTES.has(e.etape.role))
-  if (!comptees.length) return { bloc: index, role, compte: false, reussi: null, mesures: [] }
-  const parUnite = new Map<'min' | 'km', { realise: number; prescrit: [number, number]; bornes: [number, number]; cible: number }>()
-  for (const { etape, phase } of comptees) {
+  type Somme = { roles: RolePhase[]; unite: 'min' | 'km'; realise: number; prescrit: [number, number]; bornes: [number, number]; cible: number }
+  const sommes = new Map<string, Somme>()
+  for (const { etape, phase } of etapes) {
+    const r = etape.role
+    if (!r) continue
     const unite = etape.distance_km ? 'km' : etape.duree_min ? 'min' : null
-    if (!unite) return `bloc ${index + 1} : étape sans durée ni distance prescrite`
+    if (!unite) {
+      if (ROLES_TRAVAIL.has(r)) return `bloc ${index + 1} : étape sans durée ni distance prescrite`
+      continue
+    }
     const [lo, hi] = (unite === 'km' ? etape.distance_km : etape.duree_min)!
     const realise = unite === 'km' ? distanceSur(ctx.signal, phase) : (phase.fin_s - phase.debut_s) / 60
     if (realise === null) return `bloc ${index + 1} : distance de l'activité absente`
     const fixe = lo === hi
-    const m = parUnite.get(unite) ?? { realise: 0, prescrit: [0, 0], bornes: [0, 0], cible: 0 }
+    const cle = `${ROLES_TRAVAIL.has(r) ? 'travail' : r}/${unite}`
+    const m = sommes.get(cle) ?? { roles: [], unite, realise: 0, prescrit: [0, 0], bornes: [0, 0], cible: 0 }
+    if (!m.roles.includes(r)) m.roles.push(r)
     m.realise += realise
     m.prescrit = [m.prescrit[0] + lo, m.prescrit[1] + hi]
     m.bornes = [m.bornes[0] + (fixe ? (lo * bas) / 100 : lo), m.bornes[1] + (fixe ? (hi * haut) / 100 : hi)]
     m.cible += (lo + hi) / 2
-    parUnite.set(unite, m)
+    sommes.set(cle, m)
   }
-  const mesures: MesureBloc[] = [...parUnite].map(([unite, m]) => ({
-    unite,
+  if (!sommes.size) return { bloc: index, role, compte: false, reussi: null, mesures: [] }
+  const mesures: MesureBloc[] = [...sommes.values()].map(m => ({
+    roles: m.roles,
+    unite: m.unite,
     realise: m.realise,
     prescrit: m.prescrit,
     bornes: m.bornes,
@@ -116,7 +129,7 @@ function surPhase(ctx: ContexteTest, params: Parametres): ResultatCalcul {
 export const T1: ModuleTest = {
   id: 'T1',
   nom: 'Durée',
-  version: 2,
+  version: 3,
   mode: 'cible_delta',
   parametres: [
     { cle: 'delta_min_pct', libelle: 'Delta bas autour de la durée prescrite', unite: '%', defaut: 95, min: 0, max: 200, coach: true },
