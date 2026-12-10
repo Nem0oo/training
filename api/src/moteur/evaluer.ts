@@ -98,17 +98,19 @@ const nb = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
 
 const mesuresVides = (id: string) => (['T3', 'T4', 'T7'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
 
-const ciblePhase = (e: EtapeDeroulee): CiblePhase => (e.allure_s_km ? 'allure' : 'fc')
+const ciblePhase = (e: EtapeDeroulee): CiblePhase | null =>
+  e.allure_s_km ? 'allure' : e.zone_cible || e.fc_cible ? 'fc' : null
 
 // Raison d'un test par phase sans phase retenue.
 function aucunePhase(l: LigneGabarit): string {
   if (l.cible === 'allure') return 'pas de fourchette d\'allure dans la séance'
-  if (l.cible === 'fc') return 'aucune phase EF ou bloc à cible FC'
+  if (l.cible === 'fc') return 'aucune phase à cible FC'
   return 'pas de bloc dans la séance'
 }
 
 // Un résultat par phase retenue par la ligne du gabarit (rôle de la phase
-// dans roles_phase, cible de son étape prescrite égale à cible), repéré par
+// dans roles_phase, cible de son étape prescrite égale à cible, ou sans cible
+// pour un rôle de roles_sans_cible), repéré par
 // le rang de la phase dans l'activité (1 à N). Une phase de durée inférieure
 // ou égale au minimum calculable du test (duree_min_calcul_s) n'a pas de
 // ligne. Un seul résultat sans rang si aucune phase n'est retenue ou si toutes
@@ -120,7 +122,8 @@ function parPhase(
   calculer: (phase: Intervalle, etape: EtapeDeroulee) => ResultatCalcul,
 ): ResultatTest[] {
   const retenue = (e: EtapeDeroulee) => (!ligne.roles_phase || (e.role !== undefined && ligne.roles_phase.includes(e.role)))
-    && (!ligne.cible || ciblePhase(e) === ligne.cible)
+    && (!ligne.cible || ciblePhase(e) === ligne.cible
+      || (ciblePhase(e) === null && e.role !== undefined && !!ligne.roles_sans_cible?.includes(e.role)))
   const etapes = deroulerEtapes(blocs)
   const seul = (statut: 'non_applicable' | 'non_evaluable', raison: string): ResultatTest[] => [{
     ...commun, statut, raison, phase: { debut_s: 0, fin_s: duree },

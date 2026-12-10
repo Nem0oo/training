@@ -127,7 +127,7 @@ test('rôles inconnus : seule « entière » reste calculable ; une phase unique
 
 test('gabarits : chaque type a ses tests et leur rôle ; « reprise » n’a aucun test', () => {
   assert.deepEqual([...TYPES_SEANCE], ['endurance', 'fractionne', 'cotes', 'recuperation', 'competition', 'autre'])
-  const T2 = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_phase: ['ef', 'bloc'] }
+  const T2 = { test: 'T2', role: 'chaque_phase', cible: 'fc', roles_sans_cible: ['ef', 'bloc'] }
   const T7 = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
   const T3_BLOCS = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }
   assert.deepEqual(gabarit('endurance', []), [

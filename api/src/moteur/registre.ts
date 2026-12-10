@@ -22,7 +22,6 @@ export const REGISTRE: (ModuleTest | TestNonImplemente)[] = [
   T7,
   nonImplemente('T10', 'Régularité des répétitions'),
   nonImplemente('T11', 'Récupération'),
-  nonImplemente('T12', 'Échauffement et retour au calme'),
   nonImplemente('T13', 'Trail et compétition'),
 ]
 
@@ -43,6 +42,7 @@ export function parametresParDefaut(m: ModuleTest): Parametres {
 // leurs anciens résultats.
 export const RETIRES: Record<string, string> = {
   T8: 'FC dans la plage du bloc (retiré, fusionné dans T2)',
+  T12: 'Échauffement et retour au calme (retiré, couvert par T1 et T2)',
 }
 
 export function nomTest(id: string): string | undefined {

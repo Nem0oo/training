@@ -74,15 +74,15 @@ const TROIS_PHASES = decoupe(['ef', 'bloc', 'retour_calme'], [0, 40, 50, 60])
 function t1Blocs(blocs: Bloc[], d: Decoupage = TROIS_PHASES, e: Entree = avecDistance(entree(60, () => 150)), duree_prescrite_min: number | null = null) {
   return calculer('T1', { ...contexte(e, { debut_s: 2400, fin_s: 3000 }, { blocs_prescrits: blocs, duree_prescrite_min }), decoupage: d })
 }
-type BlocJuge = { bloc: number; role: string | null; compte: boolean; reussi: boolean | null; mesures: { unite: string; realise: number; valeur: number; reussi: boolean }[] }
+type BlocJuge = { bloc: number; role: string | null; compte: boolean; reussi: boolean | null; mesures: { roles: string[]; unite: string; realise: number; valeur: number; reussi: boolean }[] }
 const blocsJuges = (r: ReturnType<typeof calculer>) => r.details.blocs as BlocJuge[]
 
-test('T1 par bloc : chaque bloc dans son unité ; le retour au calme ne compte pas', () => {
-  const r = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', distance_km: 3 }])
+test('T1 par bloc : chaque bloc dans son unité, retour au calme compris', () => {
+  const r = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', distance_km: 1.5 }])
   assert.equal(r.statut, 'evalue')
   assert.equal(r.mesures.principal.reussi, true)
   const b = blocsJuges(r)
-  assert.deepEqual(b.map(x => [x.bloc, x.compte, x.reussi]), [[0, true, true], [1, true, true], [2, false, null]])
+  assert.deepEqual(b.map(x => [x.bloc, x.compte, x.reussi]), [[0, true, true], [1, true, true], [2, true, true]])
   assert.deepEqual(b.map(x => x.role), ['ef', 'bloc', 'retour_calme'])
   assert.equal(b[1].mesures[0].unite, 'km')
   assert.ok(Math.abs(b[1].mesures[0].realise - 1.5) < 1e-9)
@@ -95,7 +95,7 @@ test('T1 par bloc : durée fixe dans le delta du coach, plage telle quelle', () 
   // 40 min réalisées : dans le delta de 42 (95 %), mais hors de la plage 42–50.
   const r = t1Blocs([{ role: 'ef', duree_min: [42, 50] }, { role: 'bloc', duree_min: 10 }, { role: 'retour_calme', duree_min: 10 }])
   assert.equal(r.mesures.principal.reussi, false)
-  assert.deepEqual(blocsJuges(r).map(x => x.reussi), [false, true, null])
+  assert.deepEqual(blocsJuges(r).map(x => x.reussi), [false, true, true])
   // Valeur : bloc le plus éloigné de sa cible, réalisé ÷ milieu de la plage.
   assert.ok(Math.abs(r.mesures.principal.valeur! - (40 / 46) * 100) < 1e-9)
 })
@@ -106,15 +106,32 @@ test('T1 par bloc : la distance fait foi quand une étape a aussi une durée', (
   assert.deepEqual(blocsJuges(r)[0].mesures.map(m => m.unite), ['km'])
 })
 
-test('T1 par bloc : fractionné, seules les répétitions « Bloc » comptent', () => {
-  // Échauffement 20 min, puis 2 × (1,5 km bloc, 5 min récupération) ; phases de 10 min.
-  const d = decoupe(['echauffement', 'bloc', 'recuperation', 'bloc', 'recuperation'], [0, 20, 30, 35, 45, 60])
+test('T1 par bloc : fractionné, échauffement compté, récupérations mesurées à part des répétitions « Bloc »', () => {
+  // Échauffement 20 min, puis 2 × (1,5 km bloc en 10 min, 5 min récupération).
+  const d = decoupe(['echauffement', 'bloc', 'recuperation', 'bloc', 'recuperation'], [0, 20, 30, 35, 45, 50])
   const r = t1Blocs([{ role: 'echauffement', duree_min: 20 }, { role: 'bloc', repetitions: 2, etapes: [{ distance_km: 1.5 }, { role: 'recuperation', duree_min: 5 }] }], d)
   const b = blocsJuges(r)
-  assert.deepEqual(b.map(x => x.compte), [false, true])
-  assert.deepEqual(b[1].mesures.map(m => m.unite), ['km'])
+  assert.deepEqual(b.map(x => x.compte), [true, true])
+  assert.deepEqual(b[0].mesures.map(m => [m.roles, m.unite, m.realise]), [[['echauffement'], 'min', 20]])
+  assert.deepEqual(b[1].mesures.map(m => [m.roles, m.unite]), [[['bloc'], 'km'], [['recuperation'], 'min']])
   assert.ok(Math.abs(b[1].mesures[0].realise - 3) < 1e-9)
+  assert.ok(Math.abs(b[1].mesures[1].realise - 10) < 1e-9)
   assert.equal(r.mesures.principal.reussi, true)
+  // Même unité : une récupération trop longue ne compense pas des répétitions trop courtes.
+  const memeUnite = t1Blocs([{ role: 'echauffement', duree_min: 20 }, { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 12 }, { role: 'recuperation', duree_min: 3 }] }], d)
+  assert.deepEqual(blocsJuges(memeUnite)[1].mesures.map(m => [m.roles, m.realise, m.reussi]), [[['bloc'], 20, false], [['recuperation'], 10, false]])
+})
+
+test('T1 par bloc : retour au calme écourté → échec ; étape sans durée ni distance non comptée hors EF et bloc', () => {
+  const court = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', duree_min: 20 }])
+  assert.equal(court.mesures.principal.reussi, false)
+  assert.ok(Math.abs(court.mesures.principal.valeur! - 50) < 1e-9)
+  const libre = t1Blocs([{ role: 'ef', distance_km: 6 }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme' }])
+  assert.equal(libre.statut, 'evalue')
+  assert.deepEqual(blocsJuges(libre).map(x => x.compte), [true, true, false])
+  const efLibre = t1Blocs([{ role: 'ef' }, { role: 'bloc', distance_km: 1.5 }, { role: 'retour_calme', duree_min: 10 }])
+  assert.equal(efLibre.statut, 'non_evaluable')
+  assert.match(efLibre.raison!, /sans durée ni distance/)
 })
 
 test('T1 par bloc : sans distance mesurée, un bloc en distance est non évaluable', () => {

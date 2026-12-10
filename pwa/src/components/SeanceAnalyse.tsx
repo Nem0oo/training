@@ -166,8 +166,11 @@ interface BlocJugeT1 {
   role: string | null
   compte: boolean
   reussi: boolean | null
-  mesures: { unite: 'min' | 'km'; realise: number; prescrit: [number, number]; valeur: number }[]
+  mesures: { roles?: string[]; unite: 'min' | 'km'; realise: number; prescrit: [number, number]; valeur: number }[]
 }
+// Rôle affiché devant une mesure d'un autre rôle que celui du bloc (récupération d'un fractionné).
+const roleMesure = (b: BlocJugeT1, m: BlocJugeT1['mesures'][number]) =>
+  m.roles?.length && !m.roles.includes(b.role ?? '') ? `${m.roles.map(r => LIBELLES_PHASE[r] ?? r).join('/')} ` : ''
 const prescrit = (m: BlocJugeT1['mesures'][number]) => {
   const [lo, hi] = m.prescrit
   const u = m.unite === 'km' ? ' km' : "'"
@@ -209,7 +212,7 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
       return blocs.map(b => ({
         label: `${b.bloc + 1}. ${b.role ? LIBELLES_PHASE[b.role] : 'Bloc'}`,
         texte: b.compte
-          ? b.mesures.map(m => `${m.unite === 'km' ? `${nb(m.realise, 2)} km` : `${nb(m.realise, 1)} min`} pour ${prescrit(m)} (${nb(m.valeur, 0)} %)`).join(' ; ')
+          ? b.mesures.map(m => `${roleMesure(b, m)}${m.unite === 'km' ? `${nb(m.realise, 2)} km` : `${nb(m.realise, 1)} min`} pour ${prescrit(m)} (${nb(m.valeur, 0)} %)`).join(' ; ')
           : 'non compté',
         reussi: b.reussi,
       }))
