@@ -337,3 +337,17 @@ test('T10 cas particuliers : sans blocs, sans répétitions, phases non apparié
   assert.equal(x.statut, 'non_evaluable')
   assert.deepEqual(Object.keys(x.mesures), ['brut', 'ajuste'])
 })
+
+test('contexte : points exclus du signal (trop lents ou sans FC) sur le total, pour information', () => {
+  const a = activite()
+  for (let i = 1000; i < 1030; i++) a.series.speed_kmh![i] = 3   // 20:00/km, plus lent que le seuil
+  for (let i = 2000; i < 2010; i++) a.series.hr_bpm![i] = null
+  a.series.speed_kmh![2500] = 4.5                                  // 13:20/km, gardé (seuil 15:00/km)
+  const { contexte } = evaluerSeance(a, base, { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  assert.deepEqual(contexte.points, { total: 3600, exclus: 40 })
+  assert.deepEqual(evaluer().contexte.points, { total: 3600, exclus: 0 })
+})
+
+test('seuil d\'allure par défaut : 15:00/km', () => {
+  assert.equal(PARAMETRES_COMMUNS_DEFAUT.allure_max_s_km, 900)
+})

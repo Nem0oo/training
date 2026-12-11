@@ -1,7 +1,9 @@
 // Non-régression (section 11 de la spec) : les cinq activités du labo
 // (fixtures/reference-lab-activities.json, séries à 5 s, vitesse en m/s), avec
 // les paramètres par défaut, la FC d'entrée en Z2 à 147 et les minutes
-// ignorées à la fin propres à chaque activité. Tolérances : 0,3 %/h sur les
+// ignorées à la fin propres à chaque activité, sauf l'allure la plus lente
+// retenue, celle du labo (10:00/km), avec laquelle les valeurs ont été
+// calculées. Tolérances : 0,3 %/h sur les
 // dérives, 0,5 min sur le début et la durée du décrochage.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -17,12 +19,14 @@ interface ActiviteLabo {
   series: { t: number[]; hr: (number | null)[]; spd: (number | null)[]; alt: (number | null)[]; temp: (number | null)[] }
 }
 
+const COMMUNS_LABO = { ...PARAMETRES_COMMUNS_DEFAUT, allure_max_s_km: 600 }
+
 const ACTIVITES = JSON.parse(readFileSync(new URL('./fixtures/reference-lab-activities.json', import.meta.url), 'utf8')) as ActiviteLabo[]
 
 function analyser(id: number, finIgnoreeMin: number) {
   const a = ACTIVITES.find(x => x.id === id)!
   const entree: Entree = { t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }
-  const p = PARAMETRES_COMMUNS_DEFAUT
+  const p = COMMUNS_LABO
   const s = signalCommun(entree, p)
   const f = fenetreAnalysee(s, { debut_s: 0, fin_s: a.duration_s }, { fcEntreeZ2: 147, plafondZ2S: p.plafond_z2_min * 60, finIgnoreeS: finIgnoreeMin * 60 })
   const opts = { ...PARAMETRES_DECROCHAGE_DEFAUT, echantillonnage: p.echantillonnage_pente }
@@ -70,12 +74,12 @@ test('Simulée EF 2 h : décrochage en ajustée à 89,7 min pendant 30,3 min, d�
 // sans détection de décrochage.
 test('SL 25 km, 10 août, bloc de 31 min : T3 ≈ 14 %/h en allure brute', () => {
   const a = ACTIVITES.find(x => x.id === 23919661354)!
-  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, PARAMETRES_COMMUNS_DEFAUT)
+  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, COMMUNS_LABO)
   const ctx: ContexteTest = {
     signal: s,
     phase: { debut_s: 6890, fin_s: 8770 },
     fcEntreeZ2: 147,
-    communs: PARAMETRES_COMMUNS_DEFAUT,
+    communs: COMMUNS_LABO,
     decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
     seance: { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null },
     decoupage: null,
@@ -94,9 +98,9 @@ test('SL 25 km, 10 août, bloc de 31 min : T3 ≈ 14 %/h en allure brute', () =>
 // le rendement ajusté suit le relief (dérive ajustée ≈ 50 %/h).
 test('SL 25 km, 10 août, bloc de 31 min : relief de la fenêtre dans les détails de T3', () => {
   const a = ACTIVITES.find(x => x.id === 23919661354)!
-  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, PARAMETRES_COMMUNS_DEFAUT)
+  const s = signalCommun({ t: a.series.t, hr: a.series.hr, spd: a.series.spd, alt: a.series.alt, temp: a.series.temp, duree_s: a.duration_s }, COMMUNS_LABO)
   const ctx: ContexteTest = {
-    signal: s, phase: { debut_s: 6890, fin_s: 8770 }, fcEntreeZ2: 147, communs: PARAMETRES_COMMUNS_DEFAUT, decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
+    signal: s, phase: { debut_s: 6890, fin_s: 8770 }, fcEntreeZ2: 147, communs: COMMUNS_LABO, decrochage: PARAMETRES_DECROCHAGE_DEFAUT,
     seance: { blocs_prescrits: null, duree_prescrite_min: null, nutrition_prevue_g_h: null, nutrition_respectee: null, nutrition_realisee_g_h: null },
     decoupage: null, zonesFc: {}, etape: { bloc: 1, role: 'bloc' },
   }

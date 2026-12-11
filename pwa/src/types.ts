@@ -150,6 +150,7 @@ export interface Calcul {
     denivele_positif_m: number
     denivele_negatif_m: number
     temperature_moyenne_c: number | null
+    points?: { total: number; exclus: number } // absent des calculs antérieurs
   }
   detail: DetailSeance
   resultats: ResultatTest[]
