@@ -18,7 +18,7 @@ export interface ParametresCommuns {
 }
 
 export const PARAMETRES_COMMUNS_DEFAUT: ParametresCommuns = {
-  allure_max_s_km: 600,
+  allure_max_s_km: 900,
   lissage_signal_s: 30,
   lissage_altitude_s: 30,
   fenetre_pente_s: 60,

@@ -64,6 +64,10 @@ export interface ContexteSeance {
   denivele_negatif_m: number
   temperature_moyenne_c: number | null
   derive_globale_pct_h: { brut: number | null; ajuste: number | null } | null // T3, sur la partie EF
+  // Points du signal écartés des calculs (allure plus lente que l'allure
+  // maximale retenue, vitesse ou FC absente) sur le total : pour information,
+  // sans effet sur les tests.
+  points: { total: number; exclus: number }
 }
 
 export interface Evaluation {
@@ -256,6 +260,7 @@ export function evaluerSeance(activite: GarminActivity, seance: SeanceAEvaluer, 
     denivele_negatif_m: moins,
     temperature_moyenne_c: moyenne(signal.temperature),
     derive_globale_pct_h: t3 ? (t3.details.derive_globale_pct_h as ContexteSeance['derive_globale_pct_h']) : null,
+    points: { total: signal.valide.length, exclus: signal.valide.filter(v => !v).length },
   }
 
   return { decoupage, resultats, detail: detailCompact(signal, p.communs.echantillonnage_detail), contexte }

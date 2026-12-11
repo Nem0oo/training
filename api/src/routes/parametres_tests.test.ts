@@ -44,7 +44,7 @@ test('au démarrage, les valeurs par défaut de la section 7 sont copiées en ba
   assert.ok(n >= 8 + 7, String(n))
   const p = lireParametres()
   assert.equal(p.communs.lissage_rendement_s, 120)
-  assert.equal(p.communs.allure_max_s_km, 600)
+  assert.equal(p.communs.allure_max_s_km, 900)
   assert.deepEqual(p.tests.T4, { marge_pct: 3, duree_min_depassement_min: 5 })
 })
 

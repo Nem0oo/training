@@ -54,9 +54,9 @@ function entreeConstante(n: number, pas: number, hr: (i: number) => number | nul
   return { t, hr: t.map((_, i) => hr(i)), spd: t.map(() => spd), alt: t.map(() => 50), temp: t.map(() => 20), duree_s: t[n - 1] }
 }
 
-test("points valides : allure plus lente que 10:00/km ou FC absente ne servent pas aux calculs", () => {
+test("points valides : allure plus lente que 15:00/km ou FC absente ne servent pas aux calculs", () => {
   const e = entreeConstante(4, 5, i => (i === 1 ? null : 150))
-  e.spd[2] = 1.6 // 10:25/km
+  e.spd[2] = 1.08 // 15:26/km
   const s = signalCommun(e, P)
   assert.deepEqual(s.valide, [true, false, false, true])
 })

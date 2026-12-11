@@ -416,6 +416,11 @@ export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string
             {c.fc_moyenne != null && ` · FC ${nb(c.fc_moyenne, 0)}`}
             {` · D+ ${nb(c.denivele_positif_m, 0)} m / D− ${nb(c.denivele_negatif_m, 0)} m`}
             {c.temperature_moyenne_c != null && ` · ${nb(c.temperature_moyenne_c, 0)} °C`}
+            {c.points && (
+              <span title="Points écartés des calculs (allure plus lente que l'allure maximale retenue, vitesse ou FC absente), pour information">
+                {` · ${c.points.exclus} points exclus sur ${c.points.total} (${nb((c.points.exclus / Math.max(c.points.total, 1)) * 100)} %)`}
+              </span>
+            )}
           </p>
           {!calcul.decoupage.conforme && calcul.decoupage.raison && (
             <p className="text-xs text-amber-400">Phases : {calcul.decoupage.raison}.</p>
