@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { decouper, phasePourRole } from './phases.js'
 import { gabarit, TYPES_SEANCE } from './gabarits.js'
 import { REGISTRE } from './registre.js'
+import { dureeIntervalle } from './fenetre.js'
 import type { GarminLap } from '../garmin/client.js'
 
 const T0 = '2026-08-22T06:25:00Z'
@@ -40,6 +41,31 @@ test('répétitions : la même étape répétée redonne une phase à chaque pas
   assert.deepEqual(d.phases.map(p => [p.debut_s, p.role]), [
     [0, 'echauffement'], [900, 'bloc'], [1140, 'recuperation'], [1260, 'bloc'], [1500, 'recuperation'], [1620, 'retour_calme'],
   ])
+})
+
+test('bornes = cumul des durées de tour depuis le début du premier : une récup de 180 s reste de 180 s', () => {
+  // Séance du 16 juin : heures de début du FIT à la seconde (tronquées), durées à la milliseconde.
+  const laps = [
+    lap(0, 899.6, { wkt_step_index: 0 }),
+    lap(899, 180, { wkt_step_index: 1 }),
+    lap(1079, 20.4, { wkt_step_index: 2 }),
+    lap(1100, 300, { wkt_step_index: 3 }),
+  ]
+  const d = decouper(laps, T0, 1400, ['echauffement', 'recuperation', 'bloc', 'retour_calme'])
+  assert.deepEqual(d.phases.map(p => [p.debut_s, p.fin_s]), [[0, 899.6], [899.6, 1079.6], [1079.6, 1100], [1100, 1400]])
+  // 1079,6 − 899,6 vaut 179,9999999999999 en virgule flottante : la durée est arrondie à la milliseconde.
+  assert.equal(dureeIntervalle(d.phases[1]), 180)
+})
+
+test('tour sans durée : le tour suivant reprend son heure de début', () => {
+  const laps = [
+    lap(0, 600.4, { wkt_step_index: 0 }),
+    lap(600, 0, { wkt_step_index: 1, duration_s: null }),
+    lap(900, 100.5, { wkt_step_index: 2 }),
+    lap(1000, 200, { wkt_step_index: 3 }),
+  ]
+  const d = decouper(laps, T0, 1200, ['echauffement', 'bloc', 'recuperation', 'retour_calme'])
+  assert.deepEqual(d.phases.map(p => p.debut_s), [0, 600.4, 900, 1000.5])
 })
 
 test('sans séance programmée : seul un appui manuel coupe (la coupure est à la fin du tour appuyé)', () => {
@@ -134,7 +160,7 @@ test('gabarits : chaque type a ses tests et leur rôle ; « reprise » n’a auc
   const T11 = { test: 'T11', role: 'chaque_groupe', roles_phase: ['recuperation'] }
   assert.deepEqual(gabarit('endurance', []), [
     { test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T3', role: 'partie_ef' },
-    { test: 'T4', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10, T11,
+    { test: 'T4', role: 'partie_ef' }, { test: 'T5', role: 'partie_ef' }, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10, T11,
   ])
   // Un test réalisable sur la séance est gardé : le coach juge de son intérêt.
   assert.deepEqual(gabarit('competition', []), [{ test: 'T1', role: 'bloc_ou_entiere' }, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10, T11])

@@ -7,7 +7,7 @@ import { decouper, phasePourRole, type Decoupage, type RolePhase, type RoleTest 
 import { gabarit, type CiblePhase, type LigneGabarit, type TypeSeance } from './gabarits.js'
 import { moduleGroupe, moduleTest } from './registre.js'
 import { MESURE_VIDE, type ContexteGroupe, type ContexteTest, type Mesure, type Parametres, type Representatif, type ResultatCalcul } from './types.js'
-import type { Intervalle } from './fenetre.js'
+import { dureeIntervalle, type Intervalle } from './fenetre.js'
 import type { ParametresDecrochage } from './derive.js'
 import { deroulerEtapes, groupesRepetitions, type Bloc, type EtapeDeroulee } from './blocs.js'
 import { apparierBlocs } from './appariement.js'
@@ -97,10 +97,12 @@ function detailCompact(s: Signal, cible: number): DetailSeance {
   }
 }
 
-// Mesures d'un résultat vide : brute et ajustée pour les tests qui ont les deux.
 const nb = (v: number) => String(Math.round(v * 10) / 10).replace('.', ',')
 
-const mesuresVides = (id: string) => (['T3', 'T4', 'T7', 'T10'].includes(id) ? ['brut', 'ajuste'] : ['principal'])
+// Mesures d'un résultat vide : brute et ajustée pour les tests qui ont les deux,
+// « contact » pour T5.
+const mesuresVides = (id: string) =>
+  ['T3', 'T4', 'T7', 'T10'].includes(id) ? ['brut', 'ajuste'] : id === 'T5' ? ['contact'] : ['principal']
 
 const ciblePhase = (e: EtapeDeroulee): CiblePhase | null =>
   e.allure_s_km ? 'allure' : e.zone_cible || e.fc_cible ? 'fc' : null
@@ -142,7 +144,7 @@ function parPhase(
   let tropCourtes = 0
   decoupage.phases.forEach((p, i) => {
     if (!retenue(etapes[i])) return
-    if (dureeMinCalcul != null && p.fin_s - p.debut_s <= dureeMinCalcul) { tropCourtes++; return }
+    if (dureeMinCalcul != null && dureeIntervalle(p) <= dureeMinCalcul) { tropCourtes++; return }
     res.push({ ...commun, phase_index: i + 1, ...calculer({ debut_s: p.debut_s, fin_s: p.fin_s }, etapes[i]) })
   })
   if (!res.length && tropCourtes) {

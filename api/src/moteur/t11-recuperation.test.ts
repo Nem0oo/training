@@ -121,6 +121,14 @@ test('T11 seuil : première ou dernière récupération de 2 min non applicable 
   assert.equal(lissage40.raison, 'récupérations de moins de 4 min')
 })
 
+test('T11 seuil : récupérations de 3 min aux bornes au dixième de seconde (cumul des tours) → évaluées', () => {
+  // 1079,6 − 899,6 vaut 179,9999999999999 en virgule flottante.
+  const e = entree(1800, [rep(0, 900), recup(900, 180, 180, 150), rep(1080, 300), recup(1380, 180, 180, 152), rep(1560, 240)])
+  const r = t11(e, [{ debut_s: 899.6, fin_s: 1079.6 }, { debut_s: 1379.6, fin_s: 1559.6 }])
+  assert.equal(r.statut, 'evalue')
+  assert.equal(det(r).repetitions[0].duree_s, 180)
+})
+
 test('T11 seuil : une récupération courte au milieu du groupe n\'empêche pas le calcul', () => {
   const e = entree(1560, [
     rep(0, 240), recup(240, 240, 180, 150), rep(480, 240), recup(720, 60, 180, 170), rep(780, 240), recup(1020, 240, 182, 156), rep(1260, 300),

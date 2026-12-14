@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normaliser, rollMean, minetti, theilSen, signalCommun, PARAMETRES_COMMUNS_DEFAUT, type Entree } from './signal.js'
+import { normaliser, rollMean, minetti, theilSen, signalCommun, contactLisse, PARAMETRES_COMMUNS_DEFAUT, type Entree } from './signal.js'
 import { fenetreAnalysee } from './fenetre.js'
 import { derive, PARAMETRES_DECROCHAGE_DEFAUT } from './derive.js'
 import type { GarminActivity } from '../garmin/client.js'
@@ -21,6 +21,39 @@ test('normaliser : secondes depuis le début, vitesse en m/s, distance de la mon
   assert.deepEqual(normaliser(activity), {
     t: [0, 1, 6], hr: [120, null, 130], spd: [3, 2.5, null], alt: [100, 100.5, 101], temp: [null, null, null], dist: [0, 0.003, null], duree_s: 6,
   })
+})
+
+test('normaliser : contact au sol en ms, valeurs manquantes à null ; série nulle ou clé absente sans erreur', () => {
+  const activity = (ground_contact_ms?: (number | null)[] | null) => ({
+    activity_id: '1',
+    summary: { duration_seconds: 2, start_time: '2026-11-02T07:00:00Z', end_time: '2026-11-02T07:00:02Z', total_distance_km: 0 },
+    series: {
+      timestamps: ['2026-11-02T07:00:00Z', '2026-11-02T07:00:01Z', '2026-11-02T07:00:02Z'],
+      hr_bpm: null, speed_kmh: null, altitude_m: null, temperature_c: null, distance_km: null, cadence: null, power_w: null,
+      ...(ground_contact_ms === undefined ? {} : { ground_contact_ms }),
+    },
+    laps: [],
+  }) as GarminActivity
+  assert.deepEqual(normaliser(activity([271.3, null, 262])).contact, [271.3, null, 262])
+  assert.deepEqual(normaliser(activity(null)).contact, [null, null, null])
+  assert.equal(normaliser(activity()).contact, undefined)
+  const s = signalCommun({ ...entreeConstante(3, 1, () => 150), contact: undefined }, P)
+  assert.deepEqual(s.contactBrut, [NaN, NaN, NaN])
+})
+
+test('contact au sol lissé : 120 s, point retenu si présent et allure valide, FC non requise', () => {
+  const e = entreeConstante(5, 30, i => (i === 3 ? null : 150))
+  e.contact = [250, 260, 270, null, 290]
+  e.spd[1] = 1.08 // 15:26/km
+  const s = signalCommun(e, P)
+  assert.deepEqual(s.contactBrut, [250, 260, 270, NaN, 290])
+  const lisse = contactLisse(s, P)
+  // Fenêtre de ±60 s : le point 1 (allure trop lente) et le point 3 (absent) sont écartés.
+  assert.equal(lisse[0], 260)
+  assert.ok(Number.isNaN(lisse[1]))
+  assert.equal(lisse[2], 270)
+  assert.ok(Number.isNaN(lisse[3]))
+  assert.equal(lisse[4], 280)
 })
 
 test('rollMean : moyenne centrée sur ±W/2 en temps réel, NaN au point manquant', () => {

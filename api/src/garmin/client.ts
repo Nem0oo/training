@@ -1,10 +1,13 @@
 // Séries renvoyées par garmin-gateway, une valeur par enregistrement FIT,
 // alignées sur `timestamps`. Une valeur manquante vaut null ; une série absente
-// de tout le fichier vaut null en entier.
+// de tout le fichier vaut null en entier. `ground_contact_ms` (temps de contact
+// au sol, ms) peut manquer dans la réponse d'un gateway qui ne le fournit pas.
 export const SERIES_NAMES = [
-  'hr_bpm', 'speed_kmh', 'distance_km', 'altitude_m', 'cadence', 'power_w', 'temperature_c',
+  'hr_bpm', 'speed_kmh', 'distance_km', 'altitude_m', 'cadence', 'power_w', 'temperature_c', 'ground_contact_ms',
 ] as const
 export type SeriesName = typeof SERIES_NAMES[number]
+type SerieFacultative = 'ground_contact_ms'
+type Serie = (number | null)[] | null
 
 // Tour Garmin (message `lap` du FIT), dans l'ordre du fichier.
 export interface GarminLap {
@@ -25,7 +28,7 @@ export interface GarminActivity {
     end_time: string
     total_distance_km: number | null
   }
-  series: { timestamps: string[] } & Record<SeriesName, (number | null)[] | null>
+  series: { timestamps: string[] } & Record<Exclude<SeriesName, SerieFacultative>, Serie> & Partial<Record<SerieFacultative, Serie>>
   laps: GarminLap[]
 }
 

@@ -7,7 +7,7 @@
 // Allure moyenne = temps valide ÷ distance (intégrale de la vitesse brute, ou
 // ajustée à la pente) ; l'ajustée est absente sans altitude sur la phase.
 import { minetti, type ParametresCommuns, type Signal } from './signal.js'
-import type { Intervalle } from './fenetre.js'
+import { dureeIntervalle, type Intervalle } from './fenetre.js'
 
 export const PART_VALIDE_MIN = 0.5
 
@@ -27,7 +27,7 @@ export interface AllurePhase {
 }
 
 export function allurePhase(s: Signal, phase: Intervalle, communs: ParametresCommuns): AllurePhase {
-  const duree = phase.fin_s - phase.debut_s
+  const duree = dureeIntervalle(phase)
   const vmin = 1000 / communs.allure_max_s_km
   const n = s.t.length
   const valide = s.vitesseBrute.map(v => Number.isFinite(v) && v >= vmin)

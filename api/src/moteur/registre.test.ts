@@ -8,7 +8,7 @@ test('le registre liste T1 à T13 dans l\'ordre, sans doublon', () => {
 
 test('premier lot implémenté, les autres déclarés « non implémenté »', () => {
   const implementes = REGISTRE.filter(estImplemente).map(t => t.id)
-  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T6', 'T7', 'T10', 'T11'])
+  assert.deepEqual(implementes, ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T10', 'T11'])
   for (const t of REGISTRE) assert.ok(t.nom.length > 0, t.id)
 })
 
@@ -37,7 +37,7 @@ test('valeurs par défaut de la section 7', () => {
 
 test('moduleTest renvoie undefined pour un identifiant inconnu ou non implémenté', () => {
   assert.equal(moduleTest('T99'), undefined)
-  assert.equal(moduleTest('T5'), undefined)
+  assert.equal(moduleTest('T13'), undefined)
 })
 
 test('tests retirés : T8 et T12 gardent un nom pour relire leurs anciens résultats, sans module ni place au registre', () => {
