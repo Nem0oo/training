@@ -213,3 +213,20 @@ test('dernière récupération sautée : bloc répété (2 au moins) finissant p
   assert.match(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: 'oui', etapes: [{ duree_min: 4 }, rep] }] as unknown) ?? '', /sans_derniere_recuperation/)
   assert.equal(validerBlocs([{ role: 'bloc', repetitions: 3, sans_derniere_recuperation: false, etapes: [{ duree_min: 4 }, rep] }]), null)
 })
+
+test('groupes de récupérations : mêmes nœuds que les répétitions, rôle recuperation, distincts des groupes de bloc', () => {
+  const serie: Bloc[] = [
+    { role: 'echauffement', duree_min: 15 },
+    { role: 'bloc', repetitions: 3, etapes: [{ duree_min: 4 }, { role: 'recuperation', duree_min: 3 }] },
+    { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 5 }, { role: 'recuperation', duree_min: 2 }] },
+    { role: 'retour_calme', duree_min: 10 },
+  ]
+  assert.deepEqual(groupesRepetitions(serie, ['recuperation']), [[2, 4, 6], [8, 10]])
+  assert.deepEqual(groupesRepetitions(serie, ['bloc']), [[1, 3, 5], [7, 9]])
+  // Sans la dernière récupération : un groupe de 2 récupérations, puis rien pour 2 × (5', 2') réduit à 1.
+  const saute: Bloc[] = [
+    { role: 'bloc', repetitions: 3, sans_derniere_recuperation: true, etapes: [{ duree_min: 4 }, { role: 'recuperation', duree_min: 3 }] },
+    { role: 'bloc', repetitions: 2, sans_derniere_recuperation: true, etapes: [{ duree_min: 5 }, { role: 'recuperation', duree_min: 2 }] },
+  ]
+  assert.deepEqual(groupesRepetitions(saute, ['recuperation']), [[1, 3]])
+})

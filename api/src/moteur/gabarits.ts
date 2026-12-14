@@ -29,6 +29,8 @@ const T7: LigneGabarit = { test: 'T7', role: 'chaque_phase', cible: 'allure' }
 const T3_BLOCS: LigneGabarit = { test: 'T3', role: 'chaque_phase', roles_phase: ['bloc'] }
 // Régularité de chaque série de répétitions de bloc.
 const T10: LigneGabarit = { test: 'T10', role: 'chaque_groupe', roles_phase: ['bloc'] }
+// Usure de la récupération sur chaque série de récupérations.
+const T11: LigneGabarit = { test: 'T11', role: 'chaque_groupe', roles_phase: ['recuperation'] }
 
 export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
   endurance: [
@@ -40,12 +42,13 @@ export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
     T7,
     T3_BLOCS,
     T10,
+    T11,
   ],
-  fractionne: [T1, T2, T7, T3_BLOCS, T10],
-  cotes: [T1, T2, T7, T3_BLOCS, T10],
-  recuperation: [T1, T2, T7, T3_BLOCS, T10],
-  competition: [T1, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10],
-  autre: [T1, T2, T7, T3_BLOCS, T10],
+  fractionne: [T1, T2, T7, T3_BLOCS, T10, T11],
+  cotes: [T1, T2, T7, T3_BLOCS, T10, T11],
+  recuperation: [T1, T2, T7, T3_BLOCS, T10, T11],
+  competition: [T1, T2, { test: 'T6', role: 'entiere' }, T7, T3_BLOCS, T10, T11],
+  autre: [T1, T2, T7, T3_BLOCS, T10, T11],
 }
 
 export const TAG_SANS_TEST = 'reprise'

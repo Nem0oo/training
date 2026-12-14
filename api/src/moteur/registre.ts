@@ -7,6 +7,7 @@ import { T4 } from './t4-decrochage.js'
 import { T6 } from './t6-nutrition.js'
 import { T7 } from './t7-allure.js'
 import { T10 } from './t10-regularite.js'
+import { T11 } from './t11-recuperation.js'
 import type { DefinitionModule, ModuleGroupe, ModuleTest, Parametres, TestNonImplemente } from './types.js'
 
 export type { ContexteGroupe, ContexteTest, DonneesSeance, ModuleGroupe, ModuleTest, ResultatCalcul } from './types.js'
@@ -24,7 +25,7 @@ export const REGISTRE: (ModuleImplemente | TestNonImplemente)[] = [
   T6,
   T7,
   T10,
-  nonImplemente('T11', 'Récupération'),
+  T11,
   nonImplemente('T13', 'Trail et compétition'),
 ]
 

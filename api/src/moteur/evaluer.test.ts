@@ -60,6 +60,7 @@ test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () =>
     ['T7', 'chaque_phase', null, 'non_applicable'],
     ['T3', 'chaque_phase', 2, 'evalue'],
     ['T10', 'chaque_groupe', null, 'non_applicable'],
+    ['T11', 'chaque_groupe', null, 'non_applicable'],
   ])
   assert.equal(r.decoupage.conforme, true)
   assert.ok(Math.abs(res(r, 'T1').mesures.principal.valeur! - 100) < 1e-9)
@@ -217,7 +218,7 @@ test('fractionné 30/30 : un résultat T7 par répétition, repéré par le rang
   assert.deepEqual(t3.map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
   assert.match(t3[0].raison!, /trop courtes/)
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T2').map(x => [x.phase_index, x.statut]), [[null, 'non_applicable']])
-  assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7', 'T10'].includes(x.test_id)).every(x => x.phase_index === null))
+  assert.ok(r.resultats.filter(x => !['T2', 'T3', 'T7', 'T10', 'T11'].includes(x.test_id)).every(x => x.phase_index === null))
 })
 
 test('T7 : phases différentes des blocs prescrits → un seul résultat non évaluable', () => {
@@ -350,4 +351,58 @@ test('contexte : points exclus du signal (trop lents ou sans FC) sur le total, p
 
 test('seuil d\'allure par défaut : 15:00/km', () => {
   assert.equal(PARAMETRES_COMMUNS_DEFAUT.allure_max_s_km, 900)
+})
+
+// 2 × (8' bloc, 4' récup) puis 2 × (5' bloc, 3' récup), retour au calme 20'.
+function deuxSeries() {
+  const a = activite()
+  const iso = (s: number) => new Date(T0 + s * 1000).toISOString()
+  const bornes = [0, 480, 720, 1200, 1440, 1740, 1920, 2220, 2400, 3600]
+  const etapes = [0, 1, 0, 1, 2, 3, 2, 3, 4]
+  a.laps = etapes.map((e, i) => ({ start_time: iso(bornes[i]), duration_s: bornes[i + 1] - bornes[i], trigger: 'time', intensity: 'active', wkt_step_index: e }))
+  return evaluerSeance(a, {
+    ...base, type: 'fractionne',
+    blocs_prescrits: [
+      { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 8, zone_cible: 'Z2' }, { role: 'recuperation', duree_min: 4 }] },
+      { role: 'bloc', repetitions: 2, etapes: [{ duree_min: 5, zone_cible: 'Z2' }, { role: 'recuperation', duree_min: 3 }] },
+      { role: 'retour_calme', duree_min: 20 },
+    ],
+    phases_prescrites: ['bloc', 'recuperation', 'bloc', 'recuperation', 'bloc', 'recuperation', 'bloc', 'recuperation', 'retour_calme'],
+  }, { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+}
+
+test('T11 : un résultat par série de récupérations, distinct des séries T10 de la même séance', () => {
+  const r = deuxSeries()
+  const t11 = r.resultats.filter(x => x.test_id === 'T11')
+  assert.deepEqual(t11.map(x => [x.role, x.phase_index, x.statut, x.details.serie, x.version]), [
+    ['chaque_groupe', 2, 'evalue', 1, 1], ['chaque_groupe', 6, 'evalue', 2, 1],
+  ])
+  assert.deepEqual(t11.map(x => x.phase), [{ debut_s: 480, fin_s: 1440 }, { debut_s: 1740, fin_s: 2400 }])
+  assert.deepEqual(t11.map(x => (x.details.repetitions as { phase_index: number }[]).map(p => p.phase_index)), [[2, 4], [6, 8]])
+  assert.ok(Math.abs(t11[0].mesures.principal.valeur!) < 1e-6) // FC constante
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T10').map(x => x.phase_index), [1, 5])
+})
+
+test('T11 sur le 30/30 : récupérations de 30 s, non applicable avec la durée du seuil', () => {
+  const blocs = [
+    { role: 'echauffement' as const, duree_min: 10 },
+    { role: 'bloc' as const, repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
+    { role: 'retour_calme' as const, duree_min: 5 },
+  ]
+  const roles = ['echauffement', ...Array.from({ length: 6 }, () => ['bloc', 'recuperation']).flat(), 'retour_calme'] as SeanceAEvaluer['phases_prescrites']
+  const r = evaluerSeance(trenteTrente(), { ...base, type: 'fractionne', blocs_prescrits: blocs, phases_prescrites: roles, duree_prescrite_min: null },
+    { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T11').map(x => [x.phase_index, x.statut, x.raison, x.details.serie]), [
+    [3, 'non_applicable', 'récupérations de moins de 3 min', 1],
+  ])
+})
+
+test('T11 cas particuliers : sans blocs, sans répétitions de récupération, phases non appariées', () => {
+  const t11 = (r: ReturnType<typeof evaluer>) => r.resultats.filter(x => x.test_id === 'T11').map(x => [x.phase_index, x.statut, x.raison])
+  assert.deepEqual(t11(evaluer({ blocs_prescrits: null })), [[null, 'non_applicable', 'pas de blocs prescrits dans la séance']])
+  assert.deepEqual(t11(evaluer()), [[null, 'non_applicable', 'pas de répétitions de récupération dans la séance']])
+  const nonAppariees = evaluer({ blocs_prescrits: [{ role: 'bloc', repetitions: 2, etapes: [{ duree_min: 25 }, { role: 'recuperation', duree_min: 5 }] }] })
+  const [x] = nonAppariees.resultats.filter(y => y.test_id === 'T11')
+  assert.equal(x.statut, 'non_evaluable')
+  assert.deepEqual(Object.keys(x.mesures), ['principal'])
 })
