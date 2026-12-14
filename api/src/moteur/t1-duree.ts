@@ -2,7 +2,7 @@ import { apparierBlocs } from './appariement.js'
 import type { EtapeDeroulee } from './blocs.js'
 import type { RolePhase } from './phases.js'
 import type { Signal } from './signal.js'
-import type { Intervalle } from './fenetre.js'
+import { dureeIntervalle, type Intervalle } from './fenetre.js'
 import { nonEvaluable, type ContexteTest, type ModuleTest, type Parametres, type ResultatCalcul } from './types.js'
 
 // T1 Durée (section 8).
@@ -62,7 +62,7 @@ function jugerBloc(ctx: ContexteTest, index: number, role: RolePhase | null, eta
       continue
     }
     const [lo, hi] = (unite === 'km' ? etape.distance_km : etape.duree_min)!
-    const realise = unite === 'km' ? distanceSur(ctx.signal, phase) : (phase.fin_s - phase.debut_s) / 60
+    const realise = unite === 'km' ? distanceSur(ctx.signal, phase) : dureeIntervalle(phase) / 60
     if (realise === null) return `bloc ${index + 1} : distance de l'activité absente`
     const fixe = lo === hi
     const cle = `${ROLES_TRAVAIL.has(r) ? 'travail' : r}/${unite}`
@@ -114,7 +114,7 @@ function parBloc(ctx: ContexteTest, bas: number, haut: number): ResultatCalcul |
 function surPhase(ctx: ContexteTest, params: Parametres): ResultatCalcul {
   const prescrite = ctx.seance.duree_prescrite_min
   if (prescrite == null || prescrite <= 0) return nonEvaluable(ctx.phase, 'durée prescrite absente')
-  const realisee = ctx.phase.fin_s - ctx.phase.debut_s
+  const realisee = dureeIntervalle(ctx.phase)
   const valeur = (realisee / (prescrite * 60)) * 100
   const { delta_min_pct: bas, delta_max_pct: haut } = params
   return {

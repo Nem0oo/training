@@ -5,6 +5,13 @@ export interface Intervalle {
   fin_s: number
 }
 
+// Durée d'un intervalle arrondie à la milliseconde : les bornes de phase sont
+// des cumuls de durées de tour (au millième), dont la différence porte du
+// bruit de virgule flottante (1079,6 − 899,6 = 179,9999999999999).
+export function dureeIntervalle(i: Intervalle): number {
+  return Math.round((i.fin_s - i.debut_s) * 1000) / 1000
+}
+
 export interface Fenetre extends Intervalle {
   z2Atteinte: boolean
 }

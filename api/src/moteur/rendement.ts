@@ -31,4 +31,10 @@ export function analyseRendement(ctx: ContexteTest, o: OptionsRendement): Analys
   return { fenetre, brut: calcul(ctx.signal.rendementBrut), ajuste: calcul(ctx.signal.rendementAjuste) }
 }
 
+// Analyse de la partie EF (T3, et fenêtre de T5) : fenêtre dès l'entrée en Z2,
+// avec détection du décrochage. Requiert ctx.fcEntreeZ2.
+export function analysePartieEF(ctx: ContexteTest): AnalyseRendement {
+  return analyseRendement(ctx, { debut: 'entree_z2', fcEntreeZ2: ctx.fcEntreeZ2, decrochage: true })
+}
+
 export const VERSIONS = ['brut', 'ajuste'] as const

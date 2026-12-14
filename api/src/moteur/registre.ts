@@ -4,6 +4,7 @@ import { T1 } from './t1-duree.js'
 import { T2 } from './t2-fc-plage.js'
 import { T3 } from './t3-derive.js'
 import { T4 } from './t4-decrochage.js'
+import { T5 } from './t5-contact.js'
 import { T6 } from './t6-nutrition.js'
 import { T7 } from './t7-allure.js'
 import { T10 } from './t10-regularite.js'
@@ -21,7 +22,7 @@ export const REGISTRE: (ModuleImplemente | TestNonImplemente)[] = [
   T2,
   T3,
   T4,
-  nonImplemente('T5', 'Foulée'),
+  T5,
   T6,
   T7,
   T10,

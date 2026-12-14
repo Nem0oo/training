@@ -38,6 +38,7 @@ export const GABARITS: Record<TypeSeance, LigneGabarit[]> = {
     T2,
     { test: 'T3', role: 'partie_ef' },
     { test: 'T4', role: 'partie_ef' },
+    { test: 'T5', role: 'partie_ef' },
     { test: 'T6', role: 'entiere' },
     T7,
     T3_BLOCS,

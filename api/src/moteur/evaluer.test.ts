@@ -56,7 +56,8 @@ test('endurance : les tests du gabarit, chacun sur la phase de son rôle', () =>
   assert.deepEqual(r.resultats.map(x => [x.test_id, x.role, x.phase_index, x.statut]), [
     ['T1', 'bloc_ou_entiere', null, 'evalue'],
     ['T2', 'chaque_phase', 1, 'evalue'], ['T2', 'chaque_phase', 2, 'evalue'],
-    ['T3', 'partie_ef', null, 'evalue'], ['T4', 'partie_ef', null, 'evalue'], ['T6', 'entiere', null, 'evalue'],
+    ['T3', 'partie_ef', null, 'evalue'], ['T4', 'partie_ef', null, 'evalue'], ['T5', 'partie_ef', null, 'non_evaluable'],
+    ['T6', 'entiere', null, 'evalue'],
     ['T7', 'chaque_phase', null, 'non_applicable'],
     ['T3', 'chaque_phase', 2, 'evalue'],
     ['T10', 'chaque_groupe', null, 'non_applicable'],

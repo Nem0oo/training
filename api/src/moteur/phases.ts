@@ -4,7 +4,10 @@
 // - séance programmée (tours avec index d'étape) : une phase par passage dans
 //   une étape, les tours automatiques à l'intérieur d'une étape ne coupent pas ;
 // - sinon : seul un appui manuel coupe, à la fin du tour appuyé.
-// Les durées viennent des horodatages réels.
+// Le début d'un tour est le début du tour précédent plus sa durée
+// (`duration_s`, à la milliseconde) : l'heure de début du FIT n'est qu'à la
+// seconde. Sans durée du tour précédent, l'heure de début du tour fait foi.
+// La fin de la dernière phase est la durée de l'activité.
 import type { GarminLap } from '../garmin/client.js'
 import type { Intervalle } from './fenetre.js'
 
@@ -22,14 +25,20 @@ export interface Decoupage {
 }
 
 function coupures(laps: GarminLap[], t0: number, dureeS: number): number[] {
-  const debut = (l: GarminLap) => (l.start_time ? (Date.parse(l.start_time) - t0) / 1000 : null)
+  const heure = (l: GarminLap) => (l.start_time ? (Date.parse(l.start_time) - t0) / 1000 : null)
+  const debuts: (number | null)[] = []
+  laps.forEach((l, i) => {
+    const prec = i > 0 ? debuts[i - 1] : null
+    const duree = i > 0 ? laps[i - 1].duration_s : null
+    debuts.push(prec != null && duree != null ? prec + duree : heure(l))
+  })
   const res: number[] = []
   const programmee = laps.some(l => l.wkt_step_index != null)
   for (let i = 1; i < laps.length; i++) {
     const coupe = programmee
       ? laps[i].wkt_step_index !== laps[i - 1].wkt_step_index
       : laps[i - 1].trigger === 'manual'
-    const s = debut(laps[i])
+    const s = debuts[i]
     if (coupe && s != null && s > 0 && s < dureeS) res.push(s)
   }
   return res

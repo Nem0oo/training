@@ -39,6 +39,7 @@ export interface Entree {
   alt: (number | null)[]
   temp: (number | null)[]
   dist?: (number | null)[] // distance cumulée de la montre (km)
+  contact?: (number | null)[] // temps de contact au sol (ms), absent si le gateway ne le fournit pas
   duree_s: number
 }
 
@@ -58,6 +59,7 @@ export function normaliser(activity: GarminActivity): Entree {
     alt: serie(series.altitude_m),
     temp: serie(series.temperature_c),
     dist: serie(series.distance_km),
+    ...(series.ground_contact_ms === undefined ? {} : { contact: serie(series.ground_contact_ms) }),
     duree_s: activity.summary.duration_seconds,
   }
 }
@@ -137,6 +139,7 @@ export interface Signal {
   vitesseBrute: number[]   // m/s, NaN si absente
   temperature: number[]
   distance: number[]       // distance cumulée de la montre (km), NaN si absente
+  contactBrut: number[]    // temps de contact au sol (ms), NaN si absent
   valide: boolean[]        // allure ≥ allure maximale retenue et FC présente
   fcLissee: number[]
   vitesseLissee: number[]
@@ -187,6 +190,7 @@ export function signalCommun(e: Entree, p: ParametresCommuns): Signal {
     vitesseBrute: spdRaw,
     temperature: e.temp.map(nan),
     distance: t.map((_, i) => nan(e.dist?.[i] ?? null)),
+    contactBrut: t.map((_, i) => nan(e.contact?.[i] ?? null)),
     valide,
     fcLissee: hrS,
     vitesseLissee: spS,
@@ -196,6 +200,15 @@ export function signalCommun(e: Entree, p: ParametresCommuns): Signal {
     rendementBrut: rollMean(t, effRawI, p.lissage_rendement_s),
     rendementAjuste: rollMean(t, effGapI, p.lissage_rendement_s),
   }
+}
+
+// Contact au sol lissé sur lissage_rendement_s (T5). Point retenu si le
+// contact est présent et l'allure au moins égale à l'allure maximale retenue ;
+// la FC n'est pas requise. NaN là où le point n'est pas retenu.
+export function contactLisse(s: Signal, p: ParametresCommuns): number[] {
+  const vmin = 1000 / p.allure_max_s_km
+  const v = s.contactBrut.map((c, i) => (fin(c) && fin(s.vitesseBrute[i]) && s.vitesseBrute[i] >= vmin ? c : NaN))
+  return rollMean(s.t, v, p.lissage_rendement_s)
 }
 
 // Dénivelés positif et négatif (m) d'une série d'altitude, points absents ignorés.

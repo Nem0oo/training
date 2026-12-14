@@ -213,6 +213,19 @@ interface DetailsT10 {
   raison_ajuste?: string
 }
 
+// T5 sur la partie EF (détail renvoyé par l'API) : tendances du contact (ms),
+// de l'allure (s/km) et de la FC (bpm) sur la même fenêtre.
+interface TendanceT5 { pente_pct_h: number | null; debut: number | null; variation_pct: number | null }
+interface DetailsT5 {
+  duree_utilisee_s: number
+  points_valides: number
+  contact_moyen_ms: number
+  decrochage_debut_s: number | null
+  contact: TendanceT5
+  allure: TendanceT5
+  fc: TendanceT5
+}
+
 // T11 par série de récupérations (détail renvoyé par l'API).
 interface RecuperationT11 {
   phase_index: number
@@ -281,6 +294,20 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
           texte: `D+ ${nb(rel.denivele_positif_m, 0)} m / D− ${nb(rel.denivele_negatif_m, 0)} m, pente de ${signe(rel.pente_min_pct)} à ${signe(rel.pente_max_pct)} %`,
           reussi: null,
         }] : []),
+      ]
+    }
+    case 'T5': {
+      // Dérive du contact, lue avec les dérives d'allure et de FC de la même fenêtre.
+      const d = r.details as unknown as DetailsT5
+      return [
+        { texte: `contact ${signe(m.contact?.valeur)} %/h`, reussi: m.contact?.reussi ?? null },
+        { label: 'Dérives', texte: `allure ${signe(d.allure?.pente_pct_h)} %/h, FC ${signe(d.fc?.pente_pct_h)} %/h`, reussi: null },
+        {
+          label: 'Contact',
+          texte: `moyen ${nb(d.contact_moyen_ms, 0)} ms, ${nb(d.contact?.debut, 0)} ms au début, ${signe(d.contact?.variation_pct)} % sur ${nb(d.duree_utilisee_s / 60, 0)} min`
+            + ` (${d.points_valides} points)${d.decrochage_debut_s != null ? ', arrêté au décrochage' : ''}`,
+          reussi: null,
+        },
       ]
     }
     case 'T4': return (['brut', 'ajuste'] as const).map(v => ({

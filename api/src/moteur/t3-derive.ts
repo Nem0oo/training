@@ -1,4 +1,4 @@
-import { analyseRendement, VERSIONS } from './rendement.js'
+import { analysePartieEF, analyseRendement, VERSIONS } from './rendement.js'
 import { nonEvaluable, type Mesure, type ModuleTest } from './types.js'
 import { denivele, type Signal } from './signal.js'
 import type { Intervalle } from './fenetre.js'
@@ -43,9 +43,9 @@ export const T3: ModuleTest = {
   calculer(ctx, params) {
     const bloc = ctx.etape?.role === 'bloc'
     if (!bloc && ctx.fcEntreeZ2 == null) return nonEvaluable(ctx.phase, 'zone Z2 absente des zones de FC', [...VERSIONS])
-    const a = analyseRendement(ctx, bloc
-      ? { debut: 'phase', fcEntreeZ2: null, decrochage: false }
-      : { debut: 'entree_z2', fcEntreeZ2: ctx.fcEntreeZ2, decrochage: true })
+    const a = bloc
+      ? analyseRendement(ctx, { debut: 'phase', fcEntreeZ2: null, decrochage: false })
+      : analysePartieEF(ctx)
     if (!a.brut && !a.ajuste) return nonEvaluable(a.fenetre, 'fenêtre de 2 min ou moins, ou rendement indisponible (FC ou allure manquantes)', [...VERSIONS])
 
     const limite = params.limite_derive_pct_h
