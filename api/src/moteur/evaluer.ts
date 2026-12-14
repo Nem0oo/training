@@ -157,6 +157,9 @@ function parPhase(
 // série dans les détails. Un seul résultat sans rang s'il n'y a pas de blocs
 // prescrits ou pas de groupe (non applicable), ou si les phases de l'activité
 // ne correspondent pas aux blocs prescrits (non évaluable).
+// Nom du rôle de phase dans la raison « pas de répétitions de … ».
+const LIBELLE_GROUPE: Partial<Record<RolePhase, string>> = { bloc: 'bloc', recuperation: 'récupération' }
+
 function parGroupe(
   ligne: LigneGabarit, blocs: Bloc[] | null, decoupage: Decoupage, duree: number, mesures: string[],
   commun: Omit<ResultatTest, 'statut' | 'raison' | 'phase' | 'mesures' | 'representatif' | 'raison_representatif' | 'details'>,
@@ -168,8 +171,11 @@ function parGroupe(
   }]
   const etapes = deroulerEtapes(blocs)
   if (!etapes.length) return seul('non_applicable', 'pas de blocs prescrits dans la séance')
-  const groupes = groupesRepetitions(blocs, ligne.roles_phase ?? ['bloc'])
-  if (!groupes.length) return seul('non_applicable', 'pas de répétitions de bloc dans la séance')
+  const roles = ligne.roles_phase ?? ['bloc']
+  const groupes = groupesRepetitions(blocs, roles)
+  if (!groupes.length) {
+    return seul('non_applicable', `pas de répétitions de ${roles.map(r => LIBELLE_GROUPE[r] ?? r).join(' ou ')} dans la séance`)
+  }
   if (!apparierBlocs(blocs, decoupage)) {
     return seul('non_evaluable', decoupage.raison ?? 'phases de l\'activité différentes des blocs prescrits')
   }
