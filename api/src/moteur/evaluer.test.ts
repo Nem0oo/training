@@ -376,7 +376,7 @@ test('T11 : un résultat par série de récupérations, distinct des séries T10
   const r = deuxSeries()
   const t11 = r.resultats.filter(x => x.test_id === 'T11')
   assert.deepEqual(t11.map(x => [x.role, x.phase_index, x.statut, x.details.serie, x.version]), [
-    ['chaque_groupe', 2, 'evalue', 1, 1], ['chaque_groupe', 6, 'evalue', 2, 1],
+    ['chaque_groupe', 2, 'evalue', 1, 2], ['chaque_groupe', 6, 'evalue', 2, 2],
   ])
   assert.deepEqual(t11.map(x => x.phase), [{ debut_s: 480, fin_s: 1440 }, { debut_s: 1740, fin_s: 2400 }])
   assert.deepEqual(t11.map(x => (x.details.repetitions as { phase_index: number }[]).map(p => p.phase_index)), [[2, 4], [6, 8]])
@@ -384,7 +384,7 @@ test('T11 : un résultat par série de récupérations, distinct des séries T10
   assert.deepEqual(r.resultats.filter(x => x.test_id === 'T10').map(x => x.phase_index), [1, 5])
 })
 
-test('T11 sur le 30/30 : récupérations de 30 s, non applicable avec la durée du seuil', () => {
+test('T11 sur le 30/30 : récupérations de 30 s, calculé et annoté avec la durée du seuil', () => {
   const blocs = [
     { role: 'echauffement' as const, duree_min: 10 },
     { role: 'bloc' as const, repetitions: 6, allure_min_s_km: 280, allure_max_s_km: 290, etapes: [{ duree_min: 0.5 }, { role: 'recuperation' as const, duree_min: 0.5 }] },
@@ -393,8 +393,8 @@ test('T11 sur le 30/30 : récupérations de 30 s, non applicable avec la durée 
   const roles = ['echauffement', ...Array.from({ length: 6 }, () => ['bloc', 'recuperation']).flat(), 'retour_calme'] as SeanceAEvaluer['phases_prescrites']
   const r = evaluerSeance(trenteTrente(), { ...base, type: 'fractionne', blocs_prescrits: blocs, phases_prescrites: roles, duree_prescrite_min: null },
     { communs: PARAMETRES_COMMUNS_DEFAUT, tests: paramsTests, fcEntreeZ2: 147, zonesFc: ZONES_FC })
-  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T11').map(x => [x.phase_index, x.statut, x.raison, x.details.serie]), [
-    [3, 'non_applicable', 'récupérations de moins de 3 min', 1],
+  assert.deepEqual(r.resultats.filter(x => x.test_id === 'T11').map(x => [x.phase_index, x.statut, x.representatif, x.raison_representatif, x.details.serie]), [
+    [3, 'evalue', 'peut_etre_non', 'récupérations de moins de 3 min', 1],
   ])
 })
 
