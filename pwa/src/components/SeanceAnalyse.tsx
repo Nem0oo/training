@@ -285,10 +285,19 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
     case 'T3': {
       // Relief de la fenêtre : la dérive ajustée se lit avec lui.
       const rel = r.details.relief as { denivele_positif_m: number; denivele_negatif_m: number; pente_min_pct: number | null; pente_max_pct: number | null } | undefined
+      // Dérive sur toute la fenêtre de la partie EF, décrochage compris.
+      const globale = r.details.detection_decrochage
+        ? r.details.derive_globale_pct_h as { brut: number | null; ajuste: number | null } | undefined
+        : undefined
       return [
         ...(['brut', 'ajuste'] as const).map(v => ({
           label: v === 'brut' ? 'Brute' : 'Ajustée', texte: `${signe(m[v]?.valeur)} %/h`, reussi: m[v]?.reussi ?? null,
         })),
+        ...(globale ? [{
+          label: 'Dérive globale',
+          texte: `brute ${signe(globale.brut)} %/h, ajustée ${signe(globale.ajuste)} %/h`,
+          reussi: null,
+        }] : []),
         ...(rel ? [{
           label: 'Relief',
           texte: `D+ ${nb(rel.denivele_positif_m, 0)} m / D− ${nb(rel.denivele_negatif_m, 0)} m, pente de ${signe(rel.pente_min_pct)} à ${signe(rel.pente_max_pct)} %`,
@@ -310,11 +319,19 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
         },
       ]
     }
-    case 'T4': return (['brut', 'ajuste'] as const).map(v => ({
-      label: v === 'brut' ? 'Brute' : 'Ajustée',
-      texte: !m[v] || m[v].valeur == null ? '—' : m[v].valeur === 0 ? 'aucun décrochage' : `${nb(m[v].valeur)} min (${nb(m[v].score, 0)} % de la course)`,
-      reussi: m[v]?.reussi ?? null,
-    }))
+    case 'T4': {
+      // Amplitude : écart du rendement au-dessus de la tendance pendant le décrochage.
+      const zones = r.details.decrochage as Record<'brut' | 'ajuste', { ecart_moyen_pct: number; ecart_max_pct: number } | null> | undefined
+      return (['brut', 'ajuste'] as const).map(v => {
+        const z = zones?.[v]
+        const amplitude = z ? `, ${signe(z.ecart_moyen_pct)} % en moyenne, ${signe(z.ecart_max_pct)} % au plus` : ''
+        return {
+          label: v === 'brut' ? 'Brute' : 'Ajustée',
+          texte: !m[v] || m[v].valeur == null ? '—' : m[v].valeur === 0 ? 'aucun décrochage' : `${nb(m[v].valeur)} min (${nb(m[v].score, 0)} % de la course)${amplitude}`,
+          reussi: m[v]?.reussi ?? null,
+        }
+      })
+    }
     case 'T6': return [{ texte: `${signe(p.valeur, 0)} g/h par rapport au prévu`, reussi: p.reussi }]
     case 'T7': {
       // Une ligne par version ; mode « part du temps » ou « allure moyenne ».
