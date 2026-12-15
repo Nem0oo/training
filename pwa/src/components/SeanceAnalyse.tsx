@@ -400,8 +400,10 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
 
 // Résultat par groupe : « série n (k répétitions) » ; par phase : « phase n »
 // (rang dans l'activité) et le rôle de la phase.
-function titrePhase(r: ResultatTest, phases: { role: string | null }[]): string {
+// Dans la carte de sa phase, un résultat par phase n'a pas besoin de la rappeler.
+function titrePhase(r: ResultatTest, phases: { role: string | null }[], dansPhase = false): string {
   if (r.phase_index == null) return ''
+  if (dansPhase && r.role !== 'chaque_groupe') return ''
   if (r.role === 'chaque_groupe') {
     const d = r.details as Partial<DetailsT10>
     const quoi = r.test_id === 'T11' ? 'récupérations' : 'répétitions'
@@ -411,11 +413,11 @@ function titrePhase(r: ResultatTest, phases: { role: string | null }[]): string 
   return `, phase ${r.phase_index}${role ? ` (${LIBELLES_PHASE[role]})` : ''}`
 }
 
-function LigneTest({ r, phases }: { r: ResultatTest; phases: { role: string | null }[] }) {
+function LigneTest({ r, phases, dansPhase = false }: { r: ResultatTest; phases: { role: string | null }[]; dansPhase?: boolean }) {
   return (
     <div className="px-4 py-3 space-y-1">
       <div className="text-sm text-slate-100">
-        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}{titrePhase(r, phases)}
+        <span className="font-mono text-xs text-slate-500 mr-1.5">{r.test_id}</span>{r.nom}{titrePhase(r, phases, dansPhase)}
       </div>
       {r.statut === 'evalue' ? (
         valeurs(r).map((v, i) => (
@@ -437,6 +439,70 @@ function LigneTest({ r, phases }: { r: ResultatTest; phases: { role: string | nu
       {r.representatif === 'non' && (
         <p className="text-xs text-amber-400">Non représentatif{r.raison_representatif ? ` — ${r.raison_representatif}` : ''}</p>
       )}
+    </div>
+  )
+}
+
+// Durée d'une phase : secondes sous 2 min (lignes droites, récupérations courtes).
+const dureePhase = (s: number) => (s < 120 ? `${Math.round(s)} s` : duree(s))
+
+// Résultats dans l'ordre de la séance : ceux de la séance entière (sans rang
+// de phase), puis ceux de chaque phase. Une série (T10, T11) suit la dernière
+// phase qu'elle compare.
+function rangerParPhase(resultats: ResultatTest[], nbPhases: number) {
+  const seance: ResultatTest[] = []
+  const parPhase: ResultatTest[][] = Array.from({ length: nbPhases }, () => [])
+  for (const r of resultats) {
+    let i = r.phase_index
+    if (i != null && r.role === 'chaque_groupe') {
+      const reps = r.details.repetitions as { phase_index?: number }[] | undefined
+      i = reps?.[reps.length - 1]?.phase_index ?? i
+    }
+    if (i == null || i < 1 || i > nbPhases) seance.push(r)
+    else parPhase[i - 1].push(r)
+  }
+  return { seance, parPhase }
+}
+
+function ResultatsParPhase({ calcul }: { calcul: Calcul }) {
+  const { resultats, decoupage } = calcul
+  const phases = decoupage.phases
+  if (resultats.length === 0) {
+    return <div className="bg-slate-800 rounded-xl px-4 py-3 text-sm text-slate-500">Aucun test pour ce type de séance.</div>
+  }
+  const { seance, parPhase } = rangerParPhase(resultats, phases.length)
+  const cle = (r: ResultatTest) => `${r.test_id}-${r.role}-${r.phase_index ?? 0}`
+  return (
+    <div className="space-y-3">
+      {seance.length > 0 && (
+        <div className="bg-slate-800 rounded-xl overflow-hidden">
+          <h3 className="px-4 pt-3 text-xs font-medium text-slate-400 uppercase tracking-wide">Séance</h3>
+          <div className="divide-y divide-slate-700/50">
+            {seance.map(r => <LigneTest key={cle(r)} r={r} phases={phases} />)}
+          </div>
+        </div>
+      )}
+      {phases.map((p, i) => {
+        const tests = parPhase[i]
+        const titre = (
+          <div className="flex items-baseline gap-2 text-xs">
+            <span className="font-mono text-slate-500">{i + 1}</span>
+            <span className={tests.length ? 'font-medium text-slate-300 uppercase tracking-wide' : 'text-slate-500'}>
+              {p.role ? LIBELLES_PHASE[p.role] : 'Phase'}
+            </span>
+            <span className="text-slate-500">{dureePhase(p.fin_s - p.debut_s)}</span>
+          </div>
+        )
+        if (!tests.length) return <div key={i} className="px-4">{titre}</div>
+        return (
+          <div key={i} className="bg-slate-800 rounded-xl overflow-hidden">
+            <div className="px-4 pt-3">{titre}</div>
+            <div className="divide-y divide-slate-700/50">
+              {tests.map(r => <LigneTest key={cle(r)} r={r} phases={phases} dansPhase />)}
+            </div>
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -513,11 +579,7 @@ export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string
             <p className="text-xs text-amber-400">Phases : {calcul.decoupage.raison}.</p>
           )}
           <Graphiques calcul={calcul} />
-          <div className="bg-slate-800 rounded-xl overflow-hidden divide-y divide-slate-700/50">
-            {calcul.resultats.length === 0
-              ? <p className="px-4 py-3 text-sm text-slate-500">Aucun test pour ce type de séance.</p>
-              : calcul.resultats.map(r => <LigneTest key={`${r.test_id}-${r.role}-${r.phase_index ?? 0}`} r={r} phases={calcul.decoupage.phases} />)}
-          </div>
+          <ResultatsParPhase calcul={calcul} />
         </>
       )}
     </div>
