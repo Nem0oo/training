@@ -62,10 +62,10 @@ const SERIE = entree(2160, [
 ])
 const RECUPS = [{ debut_s: 240, fin_s: 480 }, { debut_s: 720, fin_s: 960 }, { debut_s: 1200, fin_s: 1440 }]
 
-test('T11 : registre, nom, version 1, mode borne_haute, limite du coach vide par défaut', () => {
+test('T11 : registre, nom, version 2, mode borne_haute, limite du coach vide par défaut', () => {
   const m = moduleGroupe('T11')!
   assert.equal(m.nom, 'Récupération entre répétitions')
-  assert.equal(m.version, 1)
+  assert.equal(m.version, 2)
   assert.equal(m.mode, 'borne_haute')
   assert.deepEqual(m.parametres.map(p => [p.cle, p.defaut, p.coach]), [['limite_ecart_fc_fin_bpm', null, true]])
 })
@@ -101,24 +101,33 @@ test('T11 trois récupérations de 4 min, FC de fin 150, 154, 160 : +10 bpm, pic
   assert.equal(d.raison_ajuste, undefined)
 })
 
-test('T11 seuil : première ou dernière récupération de 2 min non applicable ; le seuil suit le lissage commun', () => {
+test('T11 seuil : première ou dernière récupération de 2 min calculée, annotée « peut être non représentatif » ; le seuil suit le lissage commun', () => {
   const e = entree(1200, [rep(0, 240), recup(240, 120, 180, 150), rep(360, 240), recup(600, 240, 180, 152), rep(840, 360)])
   const phases = [{ debut_s: 240, fin_s: 360 }, { debut_s: 600, fin_s: 840 }]
   const r = t11(e, phases)
-  assert.equal(r.statut, 'non_applicable')
-  assert.equal(r.raison, 'récupérations de moins de 3 min')
-  assert.equal(r.mesures.principal.valeur, null)
-  assert.equal(det(r).repetitions.length, 2) // détails toujours donnés
+  assert.equal(r.statut, 'evalue')
+  assert.ok(proche(r.mesures.principal.valeur, 2))
+  assert.equal(r.representatif, 'peut_etre_non')
+  assert.equal(r.raison_representatif, 'récupérations de moins de 3 min')
+  assert.equal(det(r).repetitions.length, 2)
   const derniere = t11(entree(1200, [rep(0, 240), recup(240, 240, 180, 150), rep(480, 240), recup(720, 120, 180, 152), rep(840, 360)]),
     [{ debut_s: 240, fin_s: 480 }, { debut_s: 720, fin_s: 840 }])
-  assert.equal(derniere.statut, 'non_applicable')
-  // Lissage de 20 s : seuil 120 s, la récupération de 2 min est comparée.
+  assert.equal(derniere.statut, 'evalue')
+  assert.equal(derniere.representatif, 'peut_etre_non')
+  // Lissage de 20 s : seuil 120 s, la récupération de 2 min n'est pas annotée.
   const lissage20 = t11(e, phases, {}, { ...PARAMETRES_COMMUNS_DEFAUT, lissage_signal_s: 20 })
   assert.equal(lissage20.statut, 'evalue')
+  assert.equal(lissage20.representatif, 'oui')
+  assert.equal(lissage20.raison_representatif, undefined)
   assert.equal(det(lissage20).seuil_s, 120)
-  assert.ok(proche(lissage20.mesures.principal.valeur, 2))
   const lissage40 = t11(e, phases, {}, { ...PARAMETRES_COMMUNS_DEFAUT, lissage_signal_s: 40 })
-  assert.equal(lissage40.raison, 'récupérations de moins de 4 min')
+  assert.equal(lissage40.raison_representatif, 'récupérations de moins de 4 min')
+})
+
+test('T11 seuil : récupérations courtes non exploitables → non évaluable (la durée ne dispense pas des autres contrôles)', () => {
+  const e = entree(1200, [rep(0, 240), { debut: 240, fin: 360, allure: 400, fc: () => null }, rep(360, 240), recup(600, 240, 180, 152), rep(840, 360)])
+  const r = t11(e, [{ debut_s: 240, fin_s: 360 }, { debut_s: 600, fin_s: 840 }])
+  assert.equal(r.statut, 'non_evaluable')
 })
 
 test('T11 seuil : récupérations de 3 min aux bornes au dixième de seconde (cumul des tours) → évaluées', () => {

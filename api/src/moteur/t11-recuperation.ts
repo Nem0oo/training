@@ -19,8 +19,9 @@ import { MESURE_VIDE, type ContexteGroupe, type ModuleGroupe, type Parametres, t
 // - allure moyenne (brute et ajustée, voir allure.ts) et température moyenne,
 //   en contexte.
 // Seuil = 6 × lissage du signal, sur la plus courte de la première et de la
-// dernière récupération : en dessous, la FC lissée décrit encore la répétition
-// précédente, le test n'est pas applicable.
+// dernière récupération : en dessous, la FC lissée décrit encore en partie la
+// répétition précédente ; le résultat est calculé et annoté « peut être non
+// représentatif ».
 // Score = FC de fin dernière − FC de fin première, en bpm ; positif = on
 // repart plus haut. reussi = score ≤ limite du coach, null sans limite.
 
@@ -95,7 +96,7 @@ function calculerGroupe(ctx: ContexteGroupe, params: Parametres): ResultatCalcul
     representatif: 'oui',
     details: { ...detailsCommuns, ecarts: null },
   })
-  if (Math.min(premiere.duree_s, derniere.duree_s) < seuil) return sans('non_applicable', `récupérations de moins de ${texteDuree(seuil)}`)
+  const courte = Math.min(premiere.duree_s, derniere.duree_s) < seuil
   const nonExploitable = [premiere, derniere].find(r => !r.exploitable)
   if (nonExploitable) {
     return sans('non_evaluable', `récupération ${recups.indexOf(nonExploitable) + 1} (phase ${nonExploitable.phase_index}) : ${nonExploitable.raison}`)
@@ -112,7 +113,8 @@ function calculerGroupe(ctx: ContexteGroupe, params: Parametres): ResultatCalcul
     statut: 'evalue',
     phase,
     mesures: { principal: { valeur: score, score, reussi: limite == null ? null : score <= limite + 1e-9 } },
-    representatif: 'oui',
+    representatif: courte ? 'peut_etre_non' : 'oui',
+    raison_representatif: courte ? `récupérations de moins de ${texteDuree(seuil)}` : undefined,
     details: {
       ...detailsCommuns,
       ecarts: {
@@ -132,7 +134,7 @@ function calculerGroupe(ctx: ContexteGroupe, params: Parametres): ResultatCalcul
 export const T11: ModuleGroupe = {
   id: 'T11',
   nom: 'Récupération entre répétitions',
-  version: 1,
+  version: 2,
   mode: 'borne_haute',
   parametres: [
     { cle: 'limite_ecart_fc_fin_bpm', libelle: 'Limite d\'écart de FC de fin de récupération (dernière moins première)', unite: 'bpm', defaut: null, min: -100, max: 100, coach: true },
