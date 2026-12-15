@@ -60,10 +60,7 @@ test('GET liste les paramètres communs puis ceux de chaque test, avec unité, v
   assert.equal(smooth.valeur, 30)
   assert.equal(smooth.defaut, 30)
   assert.equal(smooth.unite, 's')
-  assert.deepEqual(json.data.tests.map((t: { id: string }) => t.id), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T10', 'T11', 'T13'])
-  const t13 = json.data.tests.find((t: { id: string }) => t.id === 'T13')
-  assert.equal(t13.implemente, false)
-  assert.deepEqual(t13.parametres, [])
+  assert.deepEqual(json.data.tests.map((t: { id: string }) => t.id), ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T10', 'T11'])
 })
 
 test('PUT modifie une valeur ; le défaut reste visible', async () => {

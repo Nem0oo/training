@@ -15,8 +15,6 @@ export type { ContexteGroupe, ContexteTest, DonneesSeance, ModuleGroupe, ModuleT
 
 export type ModuleImplemente = ModuleTest | ModuleGroupe
 
-const nonImplemente = (id: string, nom: string): TestNonImplemente => ({ id, nom, nonImplemente: true })
-
 export const REGISTRE: (ModuleImplemente | TestNonImplemente)[] = [
   T1,
   T2,
@@ -27,7 +25,6 @@ export const REGISTRE: (ModuleImplemente | TestNonImplemente)[] = [
   T7,
   T10,
   T11,
-  nonImplemente('T13', 'Trail et compétition'),
 ]
 
 export function estImplemente(t: ModuleImplemente | TestNonImplemente): t is ModuleImplemente {
@@ -55,6 +52,7 @@ export function parametresParDefaut(m: DefinitionModule): Parametres {
 export const RETIRES: Record<string, string> = {
   T8: 'FC dans la plage du bloc (retiré, fusionné dans T2)',
   T12: 'Échauffement et retour au calme (retiré, couvert par T1 et T2)',
+  T13: 'Trail et compétition (retiré, couvert par le gabarit de compétition)',
 }
 
 export function nomTest(id: string): string | undefined {
