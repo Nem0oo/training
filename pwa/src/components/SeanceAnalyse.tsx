@@ -285,10 +285,12 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
     case 'T3': {
       // Relief de la fenêtre : la dérive ajustée se lit avec lui.
       const rel = r.details.relief as { denivele_positif_m: number; denivele_negatif_m: number; pente_min_pct: number | null; pente_max_pct: number | null } | undefined
-      // Dérive sur toute la fenêtre de la partie EF, décrochage compris.
-      const globale = r.details.detection_decrochage
+      // Dérive sur toute la fenêtre de la partie EF, décrochage compris ; affichée
+      // seulement si elle diffère de Brute ou Ajustée (un décrochage a été trouvé).
+      const g = r.details.detection_decrochage
         ? r.details.derive_globale_pct_h as { brut: number | null; ajuste: number | null } | undefined
         : undefined
+      const globale = g && (g.brut !== (m.brut?.valeur ?? null) || g.ajuste !== (m.ajuste?.valeur ?? null)) ? g : undefined
       return [
         ...(['brut', 'ajuste'] as const).map(v => ({
           label: v === 'brut' ? 'Brute' : 'Ajustée', texte: `${signe(m[v]?.valeur)} %/h`, reussi: m[v]?.reussi ?? null,
@@ -322,6 +324,11 @@ function valeurs(r: ResultatTest): { label?: string; texte: string; reussi: bool
     case 'T4': {
       // Amplitude : écart du rendement au-dessus de la tendance pendant le décrochage.
       const zones = r.details.decrochage as Record<'brut' | 'ajuste', { ecart_moyen_pct: number; ecart_max_pct: number } | null> | undefined
+      // Aucun décrochage ni en brut ni en ajusté : une seule ligne.
+      if (m.brut?.valeur === 0 && m.ajuste?.valeur === 0) {
+        const [b, a] = [m.brut.reussi, m.ajuste.reussi]
+        return [{ texte: 'aucun décrochage', reussi: a == null ? b : b == null ? a : b === a ? b : null }]
+      }
       return (['brut', 'ajuste'] as const).map(v => {
         const z = zones?.[v]
         const amplitude = z ? `, ${signe(z.ecart_moyen_pct)} % en moyenne, ${signe(z.ecart_max_pct)} % au plus` : ''
