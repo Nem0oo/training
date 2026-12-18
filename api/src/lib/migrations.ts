@@ -54,6 +54,11 @@ const TABLES_AJOUTEES = `
     details TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS resultats_calcul ON resultats_tests(calcul_id);
+  CREATE TABLE IF NOT EXISTS forme_jour (
+    date TEXT PRIMARY KEY,
+    donnees TEXT NOT NULL,
+    recupere_le TEXT NOT NULL
+  );
 `
 
 // Met la base au schéma du moteur de tests : retire l'ancien moteur, ajoute
@@ -67,7 +72,8 @@ export function migrerVersMoteurTests(db: Database.Database, cheminSauvegarde: s
   const tablesARetirer = TABLES_RETIREES.filter(t => tables.has(t))
   const colonnesARetirer = COLONNES_RETIREES.filter(c => colonnes.has(c))
   const colonnesAAjouter = COLONNES_AJOUTEES.filter(([c]) => !colonnes.has(c))
-  const tablesAAjouter = !tables.has('calculs') || !tables.has('resultats_tests')
+  // forme_jour : forme du jour lue sur la passerelle (VFC, sommeil…), une ligne par date.
+  const tablesAAjouter = !tables.has('calculs') || !tables.has('resultats_tests') || !tables.has('forme_jour')
   // Rang de la phase d'un résultat (un résultat par phase, T7) ; null pour les autres.
   const sansPhaseIndex = tables.has('resultats_tests')
     && !(db.prepare('PRAGMA table_info(resultats_tests)').all() as { name: string }[]).some(c => c.name === 'phase_index')

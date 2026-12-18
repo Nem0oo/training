@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import type { Calcul, ResultatTest, ResultatsSeance } from '../types'
+import type { Calcul, FormeDuJour, ResultatTest, ResultatsSeance } from '../types'
 import { GraphiqueTemps, type Axe, type Bande, type Repere, type Segment } from './GraphiqueTemps'
 
 const COULEURS = {
@@ -514,6 +514,64 @@ function ResultatsParPhase({ calcul }: { calcul: Calcul }) {
   )
 }
 
+const STATUTS_VFC: Record<string, string> = {
+  BALANCED: 'équilibrée', UNBALANCED: 'déséquilibrée', LOW: 'basse', POOR: 'faible',
+}
+const pct = (part: number | null, total: number) => (part == null || !total ? '—' : `${nb((part / total) * 100, 0)} %`)
+
+// Forme du jour de la séance : une ligne par marqueur, absente si Garmin n'a rien.
+function CarteForme({ seanceId, garminActivityId }: { seanceId: string; garminActivityId: string }) {
+  const [forme, setForme] = useState<FormeDuJour | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+
+  useEffect(() => {
+    setForme(null)
+    setErreur(null)
+    api.seances.forme(seanceId).then(setForme).catch(e => setErreur((e as Error).message))
+  }, [seanceId])
+
+  if (erreur) return <p className="text-xs text-slate-500">Forme du jour indisponible : {erreur}</p>
+  if (!forme) return null
+  const { hrv, sleep, resting_hr: fc, body_battery: bb, stress } = forme
+  const impact = bb?.activities.find(a => a.activity_id === garminActivityId)?.impact
+  const lignes = [
+    hrv && {
+      label: 'VFC',
+      texte: `${nb(hrv.last_night_avg_ms, 0)} ms la nuit${hrv.status ? `, ${STATUTS_VFC[hrv.status] ?? hrv.status.toLowerCase()}` : ''}`
+        + (hrv.balanced_low_ms != null && hrv.balanced_upper_ms != null ? ` (plage ${nb(hrv.balanced_low_ms, 0)}–${nb(hrv.balanced_upper_ms, 0)})` : '')
+        + (hrv.weekly_avg_ms != null ? `, moyenne 7 j ${nb(hrv.weekly_avg_ms, 0)}` : ''),
+    },
+    sleep && {
+      label: 'Sommeil',
+      texte: `${duree(sleep.duration_s)}${sleep.score != null ? `, score ${nb(sleep.score, 0)}` : ''}`
+        + ` (profond ${pct(sleep.deep_s, sleep.duration_s)}, paradoxal ${pct(sleep.rem_s, sleep.duration_s)})`,
+    },
+    fc && {
+      label: 'FC repos',
+      texte: `${nb(fc.bpm, 0)} bpm${fc.last_7_days_avg_bpm != null ? `, moyenne 7 j ${nb(fc.last_7_days_avg_bpm, 0)}` : ''}`,
+    },
+    bb && (bb.at_wake != null || impact != null) && {
+      label: 'Body Battery',
+      texte: [bb.at_wake != null && `${nb(bb.at_wake, 0)} au réveil`, impact != null && `${signe(impact, 0)} pendant la séance`]
+        .filter(Boolean).join(', '),
+    },
+    stress && { label: 'Stress', texte: `${nb(stress.average, 0)} en moyenne sur la journée` },
+  ].filter((l): l is { label: string; texte: string } => Boolean(l))
+  if (!lignes.length) return <p className="text-xs text-slate-500">Forme du jour : aucune donnée Garmin pour ce jour.</p>
+
+  return (
+    <div className="bg-slate-800 rounded-xl px-4 py-3 space-y-1">
+      <h3 className="text-xs font-medium text-slate-400 uppercase tracking-wide">Forme du jour</h3>
+      {lignes.map(l => (
+        <div key={l.label} className="flex items-baseline gap-2 text-sm">
+          <span className="w-24 shrink-0 text-xs text-slate-500">{l.label}</span>
+          <span className="text-slate-200">{l.texte}</span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string; garminActivityId: string | null }) {
   const [data, setData] = useState<ResultatsSeance | null>(null)
   const [affiche, setAffiche] = useState<'courant' | 'en_attente'>('courant')
@@ -548,6 +606,7 @@ export function SeanceAnalyse({ seanceId, garminActivityId }: { seanceId: string
         </button>
       </div>
       {erreur && <p className="text-sm text-red-400">{erreur}</p>}
+      <CarteForme seanceId={seanceId} garminActivityId={garminActivityId} />
       {data && !calcul && <p className="text-sm text-slate-500">Pas encore de calcul pour cette activité : lance un recalcul.</p>}
 
       {data?.en_attente && data.courant && (

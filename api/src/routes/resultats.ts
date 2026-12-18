@@ -5,6 +5,7 @@ import {
 } from '../lib/resultats.js'
 import db from '../db.js'
 import { listGarminActivities } from '../garmin/client.js'
+import { formeDuJour } from '../lib/forme.js'
 
 // Résultats des tests de séance, monté sous /api.
 const router = Router()
@@ -37,6 +38,17 @@ router.get('/seances/:id/activites-garmin', asyncHandler(async (req, res) => {
   res.json({
     data: activites.map(a => ({ ...a, seance_liee: (liee.get(a.activity_id, req.params.id) as { id: string; nom: string } | undefined) ?? null })),
   })
+}))
+
+// Forme du jour de la séance : VFC et sommeil de la nuit, FC au repos, Body Battery, stress.
+router.get('/seances/:id/forme', asyncHandler(async (req, res) => {
+  const seance = db.prepare('SELECT date FROM seances WHERE id = ?').get(req.params.id) as { date: string } | undefined
+  if (!seance) { res.status(404).json({ error: 'Séance introuvable' }); return }
+  try {
+    res.json({ data: await formeDuJour(seance.date) })
+  } catch (err) {
+    res.status(502).json({ error: (err as Error).message })
+  }
 }))
 
 // Recalcul de tout l'historique (séances liées à une activité), séance par séance.

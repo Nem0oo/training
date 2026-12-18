@@ -115,3 +115,15 @@ test('nouvelle base : phase_index présent dans la table des résultats', () => 
   const cols = (db.prepare('PRAGMA table_info(resultats_tests)').all() as { name: string }[]).map(c => c.name)
   assert.ok(cols.includes('phase_index'))
 })
+
+test('ajoute la table de la forme du jour à une base déjà migrée, après sauvegarde, sans perdre de séance', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'migr-'))
+  const db = ancienneBase(dir)
+  migrerVersMoteurTests(db, join(dir, 'a.db'))
+  db.exec('DROP TABLE forme_jour')
+  assert.equal(migrerVersMoteurTests(db, join(dir, 'b.db')), true)
+  assert.equal(existsSync(join(dir, 'b.db')), true)
+  assert.deepEqual((db.prepare('PRAGMA table_info(forme_jour)').all() as { name: string }[]).map(c => c.name), ['date', 'donnees', 'recupere_le'])
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM seances').get() as { n: number }).n, 2)
+  assert.equal(migrerVersMoteurTests(db, join(dir, 'c.db')), false)
+})

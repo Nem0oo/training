@@ -59,6 +59,34 @@ export async function fetchGarminActivity(activityId: string): Promise<GarminAct
   return { ...activity, laps: activity.laps ?? [] }
 }
 
+// Forme du jour (GET /api/v1/wellness?date=YYYY-MM-DD) : VFC et sommeil de la
+// nuit qui finit ce jour-là, FC au repos, Body Battery et stress du jour.
+// Section sans donnée chez Garmin : null.
+export interface GarminWellness {
+  date: string
+  hrv: { last_night_avg_ms: number; weekly_avg_ms: number | null; status: string | null; balanced_low_ms: number | null; balanced_upper_ms: number | null } | null
+  resting_hr: { bpm: number; last_7_days_avg_bpm: number | null } | null
+  body_battery: { at_wake: number | null; highest: number | null; lowest: number | null; activities: { activity_id: string; impact: number | null }[] } | null
+  stress: { average: number } | null
+  sleep: { score: number | null; duration_s: number; deep_s: number | null; light_s: number | null; rem_s: number | null; awake_s: number | null } | null
+}
+
+export async function fetchGarminWellness(date: string): Promise<GarminWellness> {
+  const baseUrl = process.env.GARMIN_BASE_URL
+  const apiKey = process.env.GARMIN_API_KEY
+  if (!baseUrl || !apiKey) {
+    throw new Error('GARMIN_BASE_URL and GARMIN_API_KEY environment variables are required to fetch Garmin wellness')
+  }
+  const res = await fetch(`${baseUrl}/api/v1/wellness?date=${encodeURIComponent(date)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  })
+  if (!res.ok) {
+    const body = await res.text().catch(() => '')
+    throw new Error(`Échec de récupération de la forme du ${date} : HTTP ${res.status} ${body}`.trim())
+  }
+  return (await res.json()) as GarminWellness
+}
+
 // Résumé d'une activité Garmin (GET /api/v1/activities?date=YYYY-MM-DD).
 export interface GarminActivitySummary {
   activity_id: string
