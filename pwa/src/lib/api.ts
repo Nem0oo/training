@@ -1,4 +1,4 @@
-import type { DonneesSeance, Seance, Stats, VMA, FCZone, VolumePoint, ParametresTests, ResultatsSeance, ActiviteGarmin } from '../types'
+import type { DonneesSeance, Seance, Stats, VMA, FCZone, VolumePoint, ParametresTests, ResultatsSeance, ActiviteGarmin, FormeDuJour } from '../types'
 
 const BASE = '/api'
 
@@ -43,6 +43,7 @@ export const api = {
     resultats: (id: string) => req<ResultatsSeance>(`/seances/${id}/resultats`),
     recalculer: (id: string) => req<ResultatsSeance>(`/seances/${id}/recalcul`, { method: 'POST' }),
     activitesGarmin: (id: string) => req<ActiviteGarmin[]>(`/seances/${id}/activites-garmin`),
+    forme: (id: string) => req<FormeDuJour>(`/seances/${id}/forme`),
     validerCalcul: (calculId: string) => req<ResultatsSeance>(`/calculs/${calculId}/valider`, { method: 'POST' }),
   },
   stats: {

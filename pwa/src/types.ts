@@ -167,6 +167,18 @@ export interface ActiviteGarmin {
   seance_liee: { id: string; nom: string } | null
 }
 
+// Forme du jour (GET /seances/:id/forme) : VFC et sommeil de la nuit qui finit
+// ce jour-là, FC au repos, Body Battery et stress du jour. Section absente chez Garmin : null.
+export interface FormeDuJour {
+  date: string
+  recupere_le: string
+  hrv: { last_night_avg_ms: number; weekly_avg_ms: number | null; status: string | null; balanced_low_ms: number | null; balanced_upper_ms: number | null } | null
+  resting_hr: { bpm: number; last_7_days_avg_bpm: number | null } | null
+  body_battery: { at_wake: number | null; highest: number | null; lowest: number | null; activities: { activity_id: string; impact: number | null }[] } | null
+  stress: { average: number } | null
+  sleep: { score: number | null; duration_s: number; deep_s: number | null; light_s: number | null; rem_s: number | null; awake_s: number | null } | null
+}
+
 export interface ResultatsSeance {
   courant: Calcul | null
   en_attente: Calcul | null
