@@ -75,6 +75,11 @@ export async function getSeance(id: string) {
   return apiRequest(seancePath(id))
 }
 
+// Forme du jour de la séance (VFC, sommeil, FC au repos, Body Battery, stress).
+export async function getFormeDuJour(id: string) {
+  return apiRequest(`${seancePath(id)}/forme`)
+}
+
 export function listTags() {
   return apiRequest('/api/seances/tags')
 }

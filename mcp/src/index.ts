@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   listSeances,
   getSeance,
+  getFormeDuJour,
   createSeance,
   updateSeance,
   deleteSeance,
@@ -106,6 +107,13 @@ server.addTool({
   description: "Récupère le détail d'une séance par son id",
   parameters: z.object({ id: z.string() }),
   execute: async (args) => JSON.stringify(await run(() => getSeance(args.id)), null, 2),
+})
+
+server.addTool({
+  name: 'get_forme_du_jour',
+  description: "Forme du jour d'une séance, lue sur Garmin pour la date de la séance : hrv (VFC moyenne de la nuit qui finit ce jour-là en ms, moyenne 7 j, statut BALANCED/UNBALANCED/LOW/POOR, plage équilibrée), sleep (sommeil de cette nuit : score, durée et phases profond/léger/paradoxal/éveil en s), resting_hr (FC au repos du jour et moyenne 7 j), body_battery (au réveil, plus haut, plus bas, et impact de chaque activité par activity_id, à rapprocher de garmin_activity_id de la séance), stress (moyenne de la journée, séance comprise) ; section null si Garmin n'a pas de donnée ; recupere_le = date de lecture (valeurs définitives une fois la journée finie). Pas de préparation à l'entraînement (training readiness).",
+  parameters: z.object({ id: z.string().describe('Id (UUID) de la séance') }),
+  execute: async (args) => JSON.stringify(await run(() => getFormeDuJour(args.id)), null, 2),
 })
 
 server.addTool({

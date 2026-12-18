@@ -61,3 +61,11 @@ test('get_resultats_tests lit les résultats par séance ou par période', async
   ])
   await assert.rejects(() => t.getResultatsTests({ seance_id: '../calculs' }), /id invalide/)
 })
+
+test('get_forme_du_jour lit la forme du jour de la séance', async () => {
+  const t = await tools()
+  requests.length = 0
+  await t.getFormeDuJour(VALID_ID)
+  assert.deepEqual(requests, [{ method: 'GET', url: `/api/seances/${VALID_ID}/forme` }])
+  await assert.rejects(() => t.getFormeDuJour('../calculs'), /id invalide/)
+})
